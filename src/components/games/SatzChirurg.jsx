@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Search,
   CheckCircle2,
@@ -10,19 +10,12 @@ import {
   Lightbulb,
   Target,
   Award,
+  Flame,
 } from 'lucide-react';
-import { SURGEON_CASES } from '../../data/gameData';
-import { playSuccessSound, playErrorSound, playVictorySound, speakGerman } from '../../utils/sound';
-import { useLanguage } from '../../i18n/LanguageContext';
-
-function shuffle(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+import { SURGEON_CASES } from '../../data/chirurg';
+import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../../utils/sound';
+import { shuffle } from '../../utils/shuffle';
+import { useLanguage } from '../../i18n/useLanguage';
 
 function getErrorSpan(item) {
   if (!item) return [0, 0];
@@ -41,18 +34,24 @@ function buildFixedSentence(item, correctFixText) {
     .join(' ');
 }
 
-export default function SatzChirurg({ level, soundEnabled, onProgress }) {
+export default function SatzChirurg({ level, soundEnabled, onProgress, onRoundComplete, onMistake }) {
   const { lang, t, pick } = useLanguage();
-  const [cases, setCases] = useState([]);
+  useEffect(() => () => stopSpeech(), []);
+  const [cases, setCases] = useState(() => shuffle(SURGEON_CASES[level] || SURGEON_CASES.B1));
   const [idx, setIdx] = useState(0);
   const [phase, setPhase] = useState('locate'); // locate | fix | solved
   const [wrongClicks, setWrongClicks] = useState([]);
-  const [wrongFixes, setWrongFixes] = useState([]);
+  const [wrongFixIndices, setWrongFixIndices] = useState([]);
+  const [focusTokenIdx, setFocusTokenIdx] = useState(null);
   const [hintShown, setHintShown] = useState(false);
   const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [maxStreak, setMaxStreak] = useState(0);
   const [perfectCount, setPerfectCount] = useState(0);
   const [mistakeCases, setMistakeCases] = useState([]);
   const [finished, setFinished] = useState(false);
+
+  const scoreRef = useRef(0);
 
   const startRound = useCallback(
     (customCases = null) => {
@@ -61,9 +60,13 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
       setIdx(0);
       setPhase('locate');
       setWrongClicks([]);
-      setWrongFixes([]);
+      setWrongFixIndices([]);
+      setFocusTokenIdx(null);
       setHintShown(false);
+      scoreRef.current = 0;
       setScore(0);
+      setStreak(0);
+      setMaxStreak(0);
       setPerfectCount(0);
       setMistakeCases([]);
       setFinished(false);
@@ -71,17 +74,18 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
     [level]
   );
 
-  useEffect(() => {
-    startRound();
-  }, [startRound]);
-
   const current = cases[idx];
   const [spanStart, spanEnd] = getErrorSpan(current);
 
-  const shuffledFixes = useMemo(() => {
+  // Shuffle stable option indices so switching language mid-case never invalidates wrong attempts
+  const shuffledFixOrder = useMemo(() => {
     if (!current) return [];
-    const list = lang === 'de' && current.fixesDe ? current.fixesDe : current.fixes;
-    return shuffle(list);
+    return shuffle(current.fixes.map((_, i) => i));
+  }, [current]);
+
+  const activeFixes = useMemo(() => {
+    if (!current) return [];
+    return lang === 'de' && current.fixesDe ? current.fixesDe : current.fixes;
   }, [current, lang]);
 
   const activeCorrectFix = current
@@ -90,73 +94,141 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
       : current.correctFix
     : '';
 
-  const handleTokenClick = (tokenIdx) => {
-    if (phase !== 'locate' || !current) return;
+  const correctFixIndex = useMemo(() => {
+    if (!current) return -1;
+    return current.fixes.indexOf(current.correctFix);
+  }, [current]);
 
-    if (tokenIdx >= spanStart && tokenIdx <= spanEnd) {
-      if (soundEnabled) playSuccessSound(1);
-      setPhase('fix');
-    } else {
-      if (!wrongClicks.includes(tokenIdx)) {
-        setWrongClicks((prev) => [...prev, tokenIdx]);
-        onProgress?.({ correct: false });
+  const handleTokenClick = useCallback(
+    (tokenIdx) => {
+      if (phase !== 'locate' || !current) return;
+
+      if (tokenIdx >= spanStart && tokenIdx <= spanEnd) {
+        if (soundEnabled) playSuccessSound(1);
+        setPhase('fix');
+        setFocusTokenIdx(null);
+      } else {
+        if (!wrongClicks.includes(tokenIdx)) {
+          setWrongClicks((prev) => [...prev, tokenIdx]);
+          setStreak(0);
+          onProgress?.({ correct: false });
+          const fixedSentence = buildFixedSentence(current, current.correctFix);
+          onMistake?.({
+            id: `chirurg:${level}:${current.tokens.slice(0, 4).join('-')}`,
+            prompt: `${current.tokens.join(' ')} (${current.grammarTag})`,
+            promptDe: `${current.tokens.join(' ')} (${current.grammarTag})`,
+            answer: fixedSentence,
+            speakText: fixedSentence,
+            rule: current.errorNote,
+            ruleDe: current.errorNoteDe,
+          });
+        }
+        if (soundEnabled) playErrorSound();
       }
-      if (soundEnabled) playErrorSound();
-    }
-  };
+    },
+    [phase, current, spanStart, spanEnd, soundEnabled, wrongClicks, onProgress, onMistake, level]
+  );
 
   const handleFixSelect = useCallback(
-    (fix) => {
-      if (phase !== 'fix' || !current || wrongFixes.includes(fix)) return;
+    (originalIdx) => {
+      if (phase !== 'fix' || !current || wrongFixIndices.includes(originalIdx)) return;
 
-      if (fix === activeCorrectFix) {
-        const penalty = wrongClicks.length * 4 + wrongFixes.length * 5 + (hintShown ? 5 : 0);
-        const earned = Math.max(10, 35 - penalty);
-        const isPerfect = wrongClicks.length === 0 && wrongFixes.length === 0 && !hintShown;
+      if (originalIdx === correctFixIndex) {
+        const penalty = wrongClicks.length * 4 + wrongFixIndices.length * 5 + (hintShown ? 5 : 0);
+        const isPerfect = wrongClicks.length === 0 && wrongFixIndices.length === 0 && !hintShown;
+        const nextStreak = isPerfect ? streak + 1 : 0;
+        const comboBonus = isPerfect ? Math.min(12, streak * 3) : 0;
+        const earned = Math.max(10, 35 - penalty) + comboBonus;
 
-        setScore((s) => s + earned);
+        scoreRef.current += earned;
+        setScore(scoreRef.current);
+        setStreak(nextStreak);
+        setMaxStreak((m) => Math.max(m, nextStreak));
+
         if (isPerfect) {
           setPerfectCount((c) => c + 1);
         } else {
           setMistakeCases((prev) => (prev.includes(current) ? prev : [...prev, current]));
         }
 
-        onProgress?.({ correct: true, points: earned });
+        onProgress?.({ correct: true, points: earned, combo: nextStreak });
         setPhase('solved');
 
         if (soundEnabled) {
-          playSuccessSound(3);
-          const germanFix = current.correctFix;
-          speakGerman(buildFixedSentence(current, germanFix));
+          playSuccessSound(Math.max(2, nextStreak));
+          speakGerman(buildFixedSentence(current, current.correctFix));
         }
       } else {
-        setWrongFixes((prev) => [...prev, fix]);
+        setWrongFixIndices((prev) => [...prev, originalIdx]);
+        setStreak(0);
         onProgress?.({ correct: false });
+        const fixedSentence = buildFixedSentence(current, current.correctFix);
+        onMistake?.({
+          id: `chirurg:${level}:${current.tokens.slice(0, 4).join('-')}`,
+          prompt: `${current.tokens.join(' ')} (${current.grammarTag})`,
+          promptDe: `${current.tokens.join(' ')} (${current.grammarTag})`,
+          answer: fixedSentence,
+          speakText: fixedSentence,
+          rule: current.errorNote,
+          ruleDe: current.errorNoteDe,
+        });
         if (soundEnabled) playErrorSound();
       }
     },
-    [phase, current, wrongFixes, activeCorrectFix, wrongClicks.length, hintShown, onProgress, soundEnabled]
+    [
+      phase,
+      current,
+      wrongFixIndices,
+      correctFixIndex,
+      wrongClicks.length,
+      hintShown,
+      streak,
+      onProgress,
+      onMistake,
+      level,
+      soundEnabled,
+    ]
   );
 
   const handleNext = useCallback(() => {
     if (idx + 1 >= cases.length) {
       setFinished(true);
+      onRoundComplete?.({ score: scoreRef.current });
       if (soundEnabled) playVictorySound();
     } else {
       setIdx((i) => i + 1);
       setPhase('locate');
       setWrongClicks([]);
-      setWrongFixes([]);
+      setWrongFixIndices([]);
+      setFocusTokenIdx(null);
       setHintShown(false);
     }
-  }, [idx, cases.length, soundEnabled]);
+  }, [idx, cases.length, soundEnabled, onRoundComplete]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
       if (finished || !current) return;
-      if (phase === 'fix' && ['1', '2', '3'].includes(e.key)) {
-        const option = shuffledFixes[Number(e.key) - 1];
-        if (option) handleFixSelect(option);
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+      if (phase === 'locate') {
+        if (e.key.toLowerCase() === 'h' && current.grammarTag) {
+          e.preventDefault();
+          setHintShown(true);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setFocusTokenIdx((prev) => (prev === null ? 0 : (prev + 1) % current.tokens.length));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setFocusTokenIdx((prev) =>
+            prev === null ? current.tokens.length - 1 : (prev - 1 + current.tokens.length) % current.tokens.length
+          );
+        } else if (e.key === 'Enter' && focusTokenIdx !== null) {
+          e.preventDefault();
+          handleTokenClick(focusTokenIdx);
+        }
+      } else if (phase === 'fix' && ['1', '2', '3'].includes(e.key)) {
+        const origIdx = shuffledFixOrder[Number(e.key) - 1];
+        if (origIdx !== undefined) handleFixSelect(origIdx);
       } else if (phase === 'solved' && e.key === 'Enter') {
         e.preventDefault();
         handleNext();
@@ -164,17 +236,17 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [finished, current, phase, shuffledFixes, handleFixSelect, handleNext]);
+  }, [finished, current, phase, focusTokenIdx, shuffledFixOrder, handleTokenClick, handleFixSelect, handleNext]);
 
   if (finished) {
     const accuracy = cases.length > 0 ? Math.round((perfectCount / cases.length) * 100) : 100;
 
     return (
-      <div className="glass-panel animate-pop" style={{ padding: '36px 28px', textAlign: 'center', maxWidth: 580, margin: '0 auto' }}>
+      <div className="glass-panel animate-pop" style={{ padding: '34px 26px', textAlign: 'center', maxWidth: 640, margin: '0 auto' }}>
         <div style={{ fontSize: '3rem', marginBottom: 10 }}>🩺</div>
         <h2 style={{ margin: '0 0 8px', fontSize: '1.75rem' }}>{t('chirurg.finishedTitle')}</h2>
         <p style={{ color: 'var(--text-muted)', margin: '0 0 22px' }}>
-          {t('chirurg.finishedSub', { level })} <strong style={{ color: '#38bdf8' }}>+{score} SK</strong>
+          {t('chirurg.finishedSub', { level })} <strong style={{ color: '#38bdf8' }}>+{score} ⚡</strong>
         </p>
 
         <div
@@ -182,26 +254,98 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
             gap: 10,
-            marginBottom: 24,
+            marginBottom: 22,
           }}
         >
           <div style={{ padding: '12px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 4 }}>{t('chirurg.casesSolvedLabel')}</div>
-            <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#f8fafc' }}>{cases.length}</div>
-          </div>
-          <div style={{ padding: '12px 10px', borderRadius: 12, background: 'rgba(52, 211, 153, 0.08)', border: '1px solid rgba(52, 211, 153, 0.25)' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 4 }}>{t('chirurg.perfectLabel')}</div>
-            <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#34d399', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-              <Award size={16} /> {perfectCount}
-            </div>
-          </div>
-          <div style={{ padding: '12px 10px', borderRadius: 12, background: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 4 }}>{t('chirurg.accuracyLabel')}</div>
             <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#38bdf8', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
               <Target size={16} /> {accuracy}%
             </div>
           </div>
+          <div style={{ padding: '12px 10px', borderRadius: 12, background: 'rgba(52, 211, 153, 0.08)', border: '1px solid rgba(52, 211, 153, 0.25)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 4 }}>{t('chirurg.perfectLabel')}</div>
+            <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#34d399', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+              <Award size={16} /> {perfectCount}/{cases.length}
+            </div>
+          </div>
+          <div style={{ padding: '12px 10px', borderRadius: 12, background: 'rgba(251, 191, 36, 0.08)', border: '1px solid rgba(251, 191, 36, 0.25)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 4 }}>{t('chirurg.maxStreakLabel')}</div>
+            <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#fbbf24', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+              <Flame size={16} /> {maxStreak}x
+            </div>
+          </div>
         </div>
+
+        {/* Mistake review breakdown */}
+        {mistakeCases.length === 0 ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: '11px 14px',
+              borderRadius: 12,
+              background: 'rgba(52, 211, 153, 0.12)',
+              border: '1px solid rgba(52, 211, 153, 0.35)',
+              color: '#34d399',
+              fontWeight: 600,
+              marginBottom: 22,
+            }}
+          >
+            <CheckCircle2 size={17} /> {t('chirurg.noMistakes')}
+          </div>
+        ) : (
+          <div style={{ textAlign: 'left', marginBottom: 22 }}>
+            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#fbbf24', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <AlertCircle size={15} /> {t('chirurg.mistakesTitle', { count: mistakeCases.length })}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto', paddingRight: 4 }}>
+              {mistakeCases.map((item, i) => {
+                const [sStart, sEnd] = getErrorSpan(item);
+                const badFragment = item.tokens.slice(sStart, sEnd + 1).join(' ');
+                const fixedText = buildFixedSentence(item, item.correctFix);
+                const fixLabel = item.isDeleteFix
+                  ? t('chirurg.deletedTag')
+                  : lang === 'de' && item.correctFixDe
+                  ? item.correctFixDe
+                  : item.correctFix;
+
+                return (
+                  <div
+                    key={i}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: 12,
+                      background: 'rgba(255,255,255,0.04)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: '0.88rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                      <div style={{ fontWeight: 700, color: '#f8fafc' }}>«{fixedText}»</div>
+                      <button
+                        className="btn-ghost"
+                        onClick={() => speakGerman(fixedText)}
+                        style={{ padding: '4px 7px', flexShrink: 0 }}
+                        aria-label={t('common.speak')}
+                      >
+                        <Volume2 size={13} color="#38bdf8" />
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '0.82rem', marginBottom: 3 }}>
+                      <span style={{ color: '#fb7185', textDecoration: 'line-through' }}>{badFragment}</span>{' '}
+                      <span style={{ color: 'var(--text-muted)' }}>→</span>{' '}
+                      <strong style={{ color: '#34d399' }}>{fixLabel}</strong>
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{pick(item, 'errorNote')}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
           {mistakeCases.length > 0 && (
@@ -269,6 +413,24 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
           <span className="mono" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
             {idx + 1} / {cases.length}
           </span>
+          {streak >= 2 && (
+            <span
+              className="mono animate-pop"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'rgba(251, 191, 36, 0.16)',
+                color: '#fbbf24',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+              }}
+            >
+              <Flame size={13} /> {streak}x
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -282,7 +444,7 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
             </button>
           )}
           <span className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>
-            ⚡ {score} SK
+            ⚡ {score}
           </span>
         </div>
       </div>
@@ -319,9 +481,13 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
             marginBottom: 14,
           }}
         >
-          <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            {t('chirurg.translationLabel')} «{current.ua}»
-          </div>
+          {lang === 'uk' ? (
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              {t('chirurg.translationLabel')} «{current.ua}»
+            </div>
+          ) : (
+            <div />
+          )}
 
           {(hintShown || phase === 'solved') && current.grammarTag && (
             <span
@@ -349,8 +515,8 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
             const isInSpan = i >= spanStart && i <= spanEnd;
             const isSpanHead = i === spanStart;
             const isWrongClick = wrongClicks.includes(i);
+            const isKeyFocused = phase === 'locate' && focusTokenIdx === i;
 
-            // After solving a multi-token span, collapse trailing tokens into the head replacement
             if (phase === 'solved' && isInSpan && !isSpanHead) {
               return null;
             }
@@ -373,6 +539,9 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
               bg = 'rgba(251, 113, 133, 0.12)';
               border = 'rgba(251, 113, 133, 0.4)';
               color = '#94a3b8';
+            } else if (isKeyFocused) {
+              bg = 'rgba(56, 189, 248, 0.2)';
+              border = '#38bdf8';
             }
 
             return (
@@ -392,6 +561,7 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
                   cursor: phase === 'locate' ? 'pointer' : 'default',
                   transition: 'transform 0.12s, background 0.15s, border-color 0.15s',
                   textDecoration: phase === 'solved' && isSpanHead && current.isDeleteFix ? 'line-through' : 'none',
+                  boxShadow: isKeyFocused ? '0 0 0 2px rgba(56, 189, 248, 0.35)' : 'none',
                 }}
               >
                 {displayText}
@@ -399,6 +569,12 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
             );
           })}
         </div>
+
+        {phase === 'locate' && (
+          <div style={{ marginTop: 14, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            {t('chirurg.keyboardTipLocate')}
+          </div>
+        )}
       </div>
 
       {/* Step 2: Fix Options */}
@@ -420,12 +596,13 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('chirurg.keyboardTip')}</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-            {shuffledFixes.map((fix, optionIdx) => {
-              const isWrongAttempt = wrongFixes.includes(fix);
+            {shuffledFixOrder.map((origIdx, optionIdx) => {
+              const fixText = activeFixes[origIdx] ?? current.fixes[origIdx];
+              const isWrongAttempt = wrongFixIndices.includes(origIdx);
               return (
                 <button
-                  key={fix}
-                  onClick={() => handleFixSelect(fix)}
+                  key={origIdx}
+                  onClick={() => handleFixSelect(origIdx)}
                   disabled={isWrongAttempt}
                   className={isWrongAttempt ? 'animate-shake' : ''}
                   style={{
@@ -456,7 +633,7 @@ export default function SatzChirurg({ level, soundEnabled, onProgress }) {
                   >
                     {optionIdx + 1}
                   </span>
-                  <span>{fix}</span>
+                  <span>{fixText}</span>
                 </button>
               );
             })}

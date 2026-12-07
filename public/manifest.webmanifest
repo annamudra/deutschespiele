@@ -1,0 +1,18 @@
+{
+  "name": "DeutschArena — Ігри для B1 · B2 · C1",
+  "short_name": "DeutschArena",
+  "description": "Ігрова платформа для практики німецької мови рівнів B1, B2 та C1: 10 інтерактивних ігор, Мікс дня та Книга помилок.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

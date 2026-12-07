@@ -12,10 +12,12 @@ import {
   Infinity as InfinityIcon,
   Target,
   Zap,
+  ArrowRight,
 } from 'lucide-react';
-import { ARTIKEL_WORDS } from '../../data/gameData';
-import { playSuccessSound, playErrorSound, playVictorySound, speakGerman } from '../../utils/sound';
-import { useLanguage } from '../../i18n/LanguageContext';
+import { ARTIKEL_WORDS } from '../../data/artikel';
+import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../../utils/sound';
+import { shuffle } from '../../utils/shuffle';
+import { useLanguage } from '../../i18n/useLanguage';
 
 const PORTALS = [
   { article: 'der', label: 'DER', hintKey: 'artikel.derHint', keyHint: '1 / ←', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -32,15 +34,6 @@ const ARTICLE_COLOR = {
 const HIGHLIGHT_SUFFIXES = [
   'keit', 'heit', 'ung', 'tät', 'ment', 'nis', 'enz', 'anz', 'ium', 'tum', 'urs', 'uls', 'on', 'um', 'ma', 'al',
 ];
-
-function shuffle(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 function buildBatch(pool, count, startIdx = 0) {
   const picked = shuffle(pool).slice(0, count);
@@ -72,10 +65,11 @@ function renderHighlightedWord(word, article) {
   );
 }
 
-export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
+export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundComplete, onMistake }) {
   const { t, pick } = useLanguage();
+  useEffect(() => () => stopSpeech(), []);
   const [mode, setMode] = useState('classic'); // classic | endless | mistakes
-  const [deck, setDeck] = useState([]);
+  const [deck, setDeck] = useState(() => buildBatch(ARTIKEL_WORDS[level] || ARTIKEL_WORDS.B1, 12));
   const [index, setIndex] = useState(0);
   const [lives, setLives] = useState(3);
   const [score, setScore] = useState(0);
@@ -91,8 +85,25 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
 
   const rafRef = useRef(null);
   const lastTimeRef = useRef(null);
+  const progressYRef = useRef(0);
   const touchStartRef = useRef(null);
   const livesRef = useRef(3);
+  const scoreRef = useRef(0);
+  const roundReportedRef = useRef(false);
+
+  const finishRound = useCallback(
+    (finalStatus) => {
+      setStatus(finalStatus);
+      if (finalStatus === 'won' && soundEnabled) {
+        playVictorySound();
+      }
+      if (!roundReportedRef.current) {
+        roundReportedRef.current = true;
+        onRoundComplete?.({ score: scoreRef.current });
+      }
+    },
+    [soundEnabled, onRoundComplete]
+  );
 
   const startRound = useCallback(
     (targetMode = mode, customWords = null) => {
@@ -105,8 +116,11 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
       setLives(3);
       livesRef.current = 3;
       setScore(0);
+      scoreRef.current = 0;
+      roundReportedRef.current = false;
       setCombo(0);
       setMaxCombo(0);
+      progressYRef.current = 0;
       setProgressY(0);
       setFeedback(null);
       setMistakes([]);
@@ -116,11 +130,6 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
     },
     [level, mode]
   );
-
-  useEffect(() => {
-    startRound('classic');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level]);
 
   const currentWord = deck[index];
   const wave = Math.floor(index / 10) + 1;
@@ -139,17 +148,16 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
         const nextCombo = combo + 1;
         const multiplier = Math.min(1 + Math.floor(nextCombo / 3), 4);
         const goldenMult = currentWord.isGolden ? 2 : 1;
-        const speedBonus = progressY < 35 ? 5 : 0;
+        const speedBonus = progressYRef.current < 35 ? 5 : 0;
         const earned = 15 * multiplier * goldenMult + speedBonus;
-        setScore((s) => s + earned);
+        scoreRef.current += earned;
+        setScore(scoreRef.current);
         setCombo(nextCombo);
         setMaxCombo((m) => Math.max(m, nextCombo));
         if (currentWord.isGolden) {
-          setLives((l) => {
-            const updated = Math.min(3, l + 1);
-            livesRef.current = updated;
-            return updated;
-          });
+          const updated = Math.min(3, livesRef.current + 1);
+          livesRef.current = updated;
+          setLives(updated);
         }
         const badgeParts = [`+${earned}`];
         if (speedBonus > 0) badgeParts.push('⚡');
@@ -162,7 +170,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
         onProgress?.({ correct: true, points: earned, combo: nextCombo });
         if (soundEnabled) playSuccessSound(nextCombo);
       } else {
-        const nextLives = livesRef.current - 1;
+        const nextLives = Math.max(0, livesRef.current - 1);
         livesRef.current = nextLives;
         setLives(nextLives);
         setCombo(0);
@@ -175,6 +183,15 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
           id: Date.now(),
         });
         onProgress?.({ correct: false });
+        onMistake?.({
+          id: `artikel:${level}:${currentWord.word}`,
+          prompt: `${currentWord.word} (${currentWord.ua})`,
+          promptDe: `${currentWord.word} (${currentWord.uaDe || currentWord.plural})`,
+          answer: `${currentWord.article} ${currentWord.word}`,
+          speakText: `${currentWord.article} ${currentWord.word}`,
+          rule: currentWord.rule,
+          ruleDe: currentWord.ruleDe,
+        });
         if (soundEnabled) playErrorSound();
       }
 
@@ -185,10 +202,38 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
       });
       setStatus('feedback');
     },
-    [status, isPaused, currentWord, combo, progressY, soundEnabled, onProgress, t]
+    [status, isPaused, currentWord, combo, soundEnabled, onProgress, onMistake, level, t]
   );
 
-  // Falling animation loop with progressive wave speed
+  const advanceAfterFeedback = useCallback(() => {
+    if (status !== 'feedback') return;
+    if (livesRef.current <= 0) {
+      finishRound('gameover');
+      return;
+    }
+    if (index + 1 >= deck.length) {
+      if (mode === 'endless') {
+        const pool = ARTIKEL_WORDS[level] || ARTIKEL_WORDS.B1;
+        const nextBatch = buildBatch(pool, 15, deck.length);
+        setDeck((prev) => [...prev, ...nextBatch]);
+        setIndex((i) => i + 1);
+        progressYRef.current = 0;
+        setProgressY(0);
+        setFeedback(null);
+        setStatus('playing');
+        return;
+      }
+      finishRound('won');
+      return;
+    }
+    setIndex((i) => i + 1);
+    progressYRef.current = 0;
+    setProgressY(0);
+    setFeedback(null);
+    setStatus('playing');
+  }, [status, index, deck.length, mode, level, finishRound]);
+
+  // Falling animation loop with progressive wave speed (no side effects inside state updater)
   useEffect(() => {
     if (status !== 'playing' || isPaused || !currentWord) return;
 
@@ -196,25 +241,31 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
     const waveBoost = mode === 'endless' ? Math.min((wave - 1) * 1.4, 8) : Math.floor(index / 4) * 0.7;
     const speedPerSec = baseSpeed + waveBoost;
 
+    let cancelled = false;
+    lastTimeRef.current = null;
+
     const step = (timestamp) => {
+      if (cancelled) return;
       if (!lastTimeRef.current) lastTimeRef.current = timestamp;
-      const dt = (timestamp - lastTimeRef.current) / 1000;
+      const dt = Math.min((timestamp - lastTimeRef.current) / 1000, 0.1);
       lastTimeRef.current = timestamp;
 
-      setProgressY((prev) => {
-        const next = prev + speedPerSec * dt;
-        if (next >= 100) {
-          handleAnswer(null);
-          return 100;
-        }
-        return next;
-      });
+      const next = progressYRef.current + speedPerSec * dt;
+      if (next >= 100) {
+        progressYRef.current = 100;
+        setProgressY(100);
+        handleAnswer(null);
+        return;
+      }
 
+      progressYRef.current = next;
+      setProgressY(next);
       rafRef.current = requestAnimationFrame(step);
     };
 
     rafRef.current = requestAnimationFrame(step);
     return () => {
+      cancelled = true;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       lastTimeRef.current = null;
     };
@@ -223,40 +274,20 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
   // Auto-advance after brief feedback
   useEffect(() => {
     if (status !== 'feedback') return;
-    const delay = feedback?.isCorrect ? 1050 : 2100;
-    const timer = setTimeout(() => {
-      if (livesRef.current <= 0) {
-        setStatus('gameover');
-        return;
-      }
-      if (index + 1 >= deck.length) {
-        if (mode === 'endless') {
-          const pool = ARTIKEL_WORDS[level] || ARTIKEL_WORDS.B1;
-          const nextBatch = buildBatch(pool, 15, deck.length);
-          setDeck((prev) => [...prev, ...nextBatch]);
-          setIndex((i) => i + 1);
-          setProgressY(0);
-          setFeedback(null);
-          setStatus('playing');
-          return;
-        }
-        setStatus('won');
-        if (soundEnabled) playVictorySound();
-        return;
-      }
-      setIndex((i) => i + 1);
-      setProgressY(0);
-      setFeedback(null);
-      setStatus('playing');
-    }, delay);
-
+    const delay = feedback?.isCorrect ? 1050 : 2200;
+    const timer = setTimeout(advanceAfterFeedback, delay);
     return () => clearTimeout(timer);
-  }, [status, feedback, index, deck.length, mode, level, soundEnabled]);
+  }, [status, feedback, advanceAfterFeedback]);
 
-  // Keyboard controls (1/2/3, arrows, Space/P for pause)
+  // Keyboard controls (1/2/3, arrows, Space/P for pause, Enter to advance feedback)
   useEffect(() => {
     const onKeyDown = (e) => {
       if (status === 'won' || status === 'gameover') return;
+      if (status === 'feedback' && e.key === 'Enter') {
+        e.preventDefault();
+        advanceAfterFeedback();
+        return;
+      }
       if (e.key === ' ' || e.key.toLowerCase() === 'p') {
         e.preventDefault();
         if (status === 'playing') setIsPaused((p) => !p);
@@ -272,7 +303,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [status, isPaused, handleAnswer]);
+  }, [status, isPaused, handleAnswer, advanceAfterFeedback]);
 
   // Touch swipe controls on arena
   const handleTouchStart = (e) => {
@@ -362,7 +393,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
                       <strong>{m.word}</strong>
                     </span>
                   </span>
-                  <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>{m.ua}</span>
+                  <span style={{ color: 'var(--text-muted)', textAlign: 'right' }}>{pick(m, 'ua')}</span>
                 </div>
               ))}
             </div>
@@ -455,7 +486,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
             </span>
           )}
           <span className="mono" style={{ fontWeight: 700, color: '#38bdf8', marginRight: 4 }}>
-            ⚡ {score} SK
+            ⚡ {score}
           </span>
 
           {/* Mode switch: Classic / Endless */}
@@ -517,6 +548,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
             className="btn-ghost"
             onClick={() => status === 'playing' && setIsPaused((p) => !p)}
             title={isPaused ? t('artikel.resume') : t('artikel.pause')}
+            aria-label={isPaused ? t('artikel.resume') : t('artikel.pause')}
             style={{ padding: '6px 10px', fontSize: '0.8rem' }}
           >
             {isPaused ? <Play size={15} /> : <Pause size={15} />}
@@ -652,7 +684,13 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
                 )}
               </span>
               <button
-                onClick={() => speakGerman(`${currentWord.article} ${currentWord.word}`)}
+                onClick={() =>
+                  speakGerman(
+                    status === 'feedback'
+                      ? `${currentWord.article} ${currentWord.word}`
+                      : currentWord.word
+                  )
+                }
                 style={{
                   background: 'rgba(255,255,255,0.1)',
                   border: 'none',
@@ -663,13 +701,14 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
                   display: 'inline-flex',
                 }}
                 title={t('common.speak')}
+                aria-label={t('common.speak')}
               >
                 <Volume2 size={16} />
               </button>
             </div>
             {showTranslation && (
               <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                {currentWord.ua} · Pl: {currentWord.plural}
+                {pick(currentWord, 'ua')} · Pl: {currentWord.plural}
               </div>
             )}
           </div>
@@ -682,7 +721,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
               position: 'absolute',
               inset: 0,
               zIndex: 25,
-              background: 'rgba(11, 16, 32, 0.85)',
+              background: 'rgba(11, 16, 32, 0.92)',
               backdropFilter: 'blur(8px)',
               display: 'flex',
               flexDirection: 'column',
@@ -717,11 +756,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
                 onClick={() => handleAnswer(p.article)}
                 disabled={status !== 'playing' || isPaused}
                 style={{
-                  background: isChosenWrong
-                    ? 'rgba(251, 113, 133, 0.25)'
-                    : isCorrectPortal
-                    ? p.bg
-                    : p.bg,
+                  background: isChosenWrong ? 'rgba(251, 113, 133, 0.25)' : p.bg,
                   border: `2px solid ${isChosenWrong ? '#fb7185' : p.color}`,
                   boxShadow: isCorrectPortal
                     ? `0 0 20px ${p.color}55`
@@ -738,12 +773,6 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
                   flexDirection: 'column',
                   alignItems: 'center',
                   gap: 2,
-                }}
-                onMouseEnter={(e) => {
-                  if (status === 'playing' && !isPaused) e.currentTarget.style.transform = 'translateY(-3px)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
                 }}
               >
                 <span style={{ fontSize: '1.2rem', fontWeight: 800, color: isChosenWrong ? '#fb7185' : p.color }}>
@@ -767,21 +796,34 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress }) {
           minHeight: 54,
           display: 'flex',
           alignItems: 'center',
-          gap: 10,
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
           fontSize: '0.9rem',
           color: feedback ? '#e2e8f0' : 'var(--text-muted)',
         }}
       >
-        <Sparkles size={18} color={feedback?.isCorrect === false ? '#fb7185' : '#38bdf8'} style={{ flexShrink: 0 }} />
-        {feedback ? (
-          <span>
-            <strong style={{ color: feedback.isCorrect ? '#34d399' : '#fb7185' }}>
-              {feedback.word.article} {feedback.word.word}:
-            </strong>{' '}
-            {pick(feedback.word, 'rule')}
-          </span>
-        ) : (
-          <span>{t('artikel.defaultTip')}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 220 }}>
+          <Sparkles size={18} color={feedback?.isCorrect === false ? '#fb7185' : '#38bdf8'} style={{ flexShrink: 0 }} />
+          {feedback ? (
+            <span>
+              <strong style={{ color: feedback.isCorrect ? '#34d399' : '#fb7185' }}>
+                {feedback.word.article} {feedback.word.word}:
+              </strong>{' '}
+              {pick(feedback.word, 'rule')}
+            </span>
+          ) : (
+            <span>{t('artikel.defaultTip')}</span>
+          )}
+        </div>
+        {status === 'feedback' && (
+          <button
+            className="btn-ghost"
+            onClick={advanceAfterFeedback}
+            style={{ padding: '5px 11px', fontSize: '0.8rem', flexShrink: 0 }}
+          >
+            {t('common.next')} <ArrowRight size={14} />
+          </button>
         )}
       </div>
     </div>

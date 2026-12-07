@@ -1,6 +1,23 @@
 // Web Audio API sound effects + Web Speech API German pronunciation
+import { safeGetItem, safeSetItem } from './storage.js';
 
+const SPEECH_RATE_KEY = 'da_speech_rate';
 let audioCtx = null;
+let defaultSpeechRate = (() => {
+  const saved = Number(safeGetItem(SPEECH_RATE_KEY));
+  return saved === 0.75 || saved === 0.95 ? saved : 0.95;
+})();
+
+export function getSpeechRate() {
+  return defaultSpeechRate;
+}
+
+export function setSpeechRate(rate) {
+  const next = rate <= 0.8 ? 0.75 : 0.95;
+  defaultSpeechRate = next;
+  safeSetItem(SPEECH_RATE_KEY, String(next));
+  return next;
+}
 
 function getAudioContext() {
   if (!audioCtx && typeof window !== 'undefined') {
@@ -108,13 +125,22 @@ export function playVictorySound() {
   });
 }
 
-export function speakGerman(text, rate = 0.95) {
+export function stopSpeech() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore speech errors on unsupported browsers
+  }
+}
+
+export function speakGerman(text, rate = null) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'de-DE';
-    utterance.rate = rate;
+    utterance.rate = typeof rate === 'number' ? rate : defaultSpeechRate;
 
     const voices = window.speechSynthesis.getVoices();
     const germanVoice =

@@ -11,9 +11,10 @@ import {
   Volume2,
   Flame,
 } from 'lucide-react';
-import { SNAKE_CHALLENGES } from '../../data/gameData';
-import { playSuccessSound, playErrorSound, playVictorySound, speakGerman } from '../../utils/sound';
-import { useLanguage } from '../../i18n/LanguageContext';
+import { SNAKE_CHALLENGES } from '../../data/snake';
+import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../../utils/sound';
+import { shuffle } from '../../utils/shuffle';
+import { useLanguage } from '../../i18n/useLanguage';
 
 const COLS = 14;
 const ROWS = 9;
@@ -24,33 +25,19 @@ const SPEED_PRESETS = {
   fast: 160,
 };
 
-function shuffle(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function placeFoods(challenge, snakeBody) {
-  const words = shuffle([
-    { text: challenge.answer, isCorrect: true },
-    ...challenge.distractors.slice(0, 3).map((d) => ({ text: d, isCorrect: false })),
-  ]);
-
+function placeWordItems(wordEntries, snakeBody) {
   const occupied = new Set(snakeBody.map((p) => `${p.x},${p.y}`));
   const head = snakeBody[0];
   const foods = [];
 
-  for (const w of words) {
-    let bestX = 1;
+  for (const w of wordEntries) {
+    let bestX = 2;
     let bestY = 0;
     let placed = false;
 
-    // Pass 1: strict spacing (away from edges, head, and other word pills)
-    for (let tries = 0; tries < 90; tries++) {
-      const x = 1 + Math.floor(Math.random() * (COLS - 2));
+    // Pass 1: strict spacing away from left/right edges so long German pills never clip
+    for (let tries = 0; tries < 100; tries++) {
+      const x = 2 + Math.floor(Math.random() * (COLS - 4));
       const y = Math.floor(Math.random() * ROWS);
 
       if (occupied.has(`${x},${y}`)) continue;
@@ -58,8 +45,7 @@ function placeFoods(challenge, snakeBody) {
 
       const overlapsFood = foods.some((f) => {
         if (f.x === x && f.y === y) return true;
-        // Prevent horizontal pill overlap on the same row or adjacent rows
-        if (f.y === y && Math.abs(f.x - x) < 4) return true;
+        if (f.y === y && Math.abs(f.x - x) < 5) return true;
         return false;
       });
       if (overlapsFood) continue;
@@ -70,10 +56,10 @@ function placeFoods(challenge, snakeBody) {
       break;
     }
 
-    // Pass 2: fallback if board is very crowded
+    // Pass 2: relaxed fallback if board is crowded
     if (!placed) {
-      for (let tries = 0; tries < 60; tries++) {
-        const x = Math.floor(Math.random() * COLS);
+      for (let tries = 0; tries < 80; tries++) {
+        const x = 1 + Math.floor(Math.random() * (COLS - 2));
         const y = Math.floor(Math.random() * ROWS);
         if (!occupied.has(`${x},${y}`) && !foods.some((f) => f.x === x && f.y === y)) {
           bestX = x;
@@ -83,13 +69,20 @@ function placeFoods(challenge, snakeBody) {
       }
     }
 
-    foods.push({ x: bestX, y: bestY, ...w });
+    foods.push({ x: bestX, y: bestY, text: w.text, isCorrect: w.isCorrect });
   }
   return foods;
 }
 
+function placeFoods(challenge, snakeBody) {
+  const words = shuffle([
+    { text: challenge.answer, isCorrect: true },
+    ...challenge.distractors.slice(0, 3).map((d) => ({ text: d, isCorrect: false })),
+  ]);
+  return placeWordItems(words, snakeBody);
+}
+
 function renderSnakeEyes(dir) {
-  // Position two eyes on the side of the head facing the movement direction
   const isHorizontal = dir.x !== 0;
   const eyeStyle = {
     width: 5,
@@ -136,8 +129,9 @@ function renderSnakeEyes(dir) {
   );
 }
 
-export default function WordSnake({ level, soundEnabled, onProgress }) {
-  const { t } = useLanguage();
+export default function WordSnake({ level, soundEnabled, onProgress, onRoundComplete, onMistake }) {
+  const { t, pick } = useLanguage();
+  useEffect(() => () => stopSpeech(), []);
   const baseChallenges = SNAKE_CHALLENGES[level] || SNAKE_CHALLENGES.B1;
 
   const [status, setStatus] = useState('ready'); // ready | playing | paused | won | gameover
@@ -145,19 +139,20 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
   const [challenges, setChallenges] = useState(() => shuffle(baseChallenges));
   const [idx, setIdx] = useState(0);
   const [snake, setSnake] = useState([{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }]);
+  const [headDir, setHeadDir] = useState({ x: 1, y: 0 });
   const [foods, setFoods] = useState([]);
   const [lives, setLives] = useState(3);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [mistakes, setMistakes] = useState([]);
   const [shaking, setShaking] = useState(false);
-  const [feedback, setFeedback] = useState(null); // { id, text, color, x, y }
+  const [feedback, setFeedback] = useState(null);
 
   const dirRef = useRef({ x: 1, y: 0 });
   const dirQueueRef = useRef([]);
   const touchStartRef = useRef(null);
+  const shakeTimerRef = useRef(null);
 
-  // Authoritative game state for stable setInterval ticks
   const gameRef = useRef({
     snake: [{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }],
     foods: [],
@@ -169,6 +164,12 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
     mistakes: [],
   });
 
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
+
   const currentChallenge = challenges[idx];
 
   const triggerFeedback = useCallback((text, color, x, y) => {
@@ -176,45 +177,52 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
   }, []);
 
   const triggerShake = useCallback(() => {
+    if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     setShaking(true);
-    setTimeout(() => setShaking(false), 380);
+    shakeTimerRef.current = setTimeout(() => {
+      setShaking(false);
+      shakeTimerRef.current = null;
+    }, 380);
   }, []);
 
-  const startGame = useCallback(() => {
-    const shuffled = shuffle(baseChallenges);
-    const initialSnake = [{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }];
-    const initialFoods = placeFoods(shuffled[0], initialSnake);
+  const startGame = useCallback(
+    (customChallenges = null) => {
+      const source =
+        Array.isArray(customChallenges) && customChallenges.length > 0
+          ? customChallenges
+          : baseChallenges;
+      const shuffled = shuffle(source);
+      const initialSnake = [{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }];
+      const initialFoods = placeFoods(shuffled[0], initialSnake);
 
-    dirRef.current = { x: 1, y: 0 };
-    dirQueueRef.current = [];
+      dirRef.current = { x: 1, y: 0 };
+      dirQueueRef.current = [];
+      setHeadDir({ x: 1, y: 0 });
 
-    gameRef.current = {
-      snake: initialSnake,
-      foods: initialFoods,
-      idx: 0,
-      score: 0,
-      lives: 3,
-      combo: 0,
-      challenges: shuffled,
-      mistakes: [],
-    };
+      gameRef.current = {
+        snake: initialSnake,
+        foods: initialFoods,
+        idx: 0,
+        score: 0,
+        lives: 3,
+        combo: 0,
+        challenges: shuffled,
+        mistakes: [],
+      };
 
-    setChallenges(shuffled);
-    setSnake(initialSnake);
-    setFoods(initialFoods);
-    setIdx(0);
-    setLives(3);
-    setScore(0);
-    setCombo(0);
-    setMistakes([]);
-    setFeedback(null);
-    setStatus('playing');
-  }, [baseChallenges]);
-
-  useEffect(() => {
-    setStatus('ready');
-    setChallenges(shuffle(baseChallenges));
-  }, [level, baseChallenges]);
+      setChallenges(shuffled);
+      setSnake(initialSnake);
+      setFoods(initialFoods);
+      setIdx(0);
+      setLives(3);
+      setScore(0);
+      setCombo(0);
+      setMistakes([]);
+      setFeedback(null);
+      setStatus('playing');
+    },
+    [baseChallenges]
+  );
 
   const togglePause = useCallback(() => {
     setStatus((prev) => {
@@ -228,7 +236,6 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
     const queue = dirQueueRef.current;
     const lastPlanned = queue.length > 0 ? queue[queue.length - 1] : dirRef.current;
 
-    // Ignore duplicate or 180° opposite turns
     if (lastPlanned.x === dx && lastPlanned.y === dy) return;
     if (lastPlanned.x === -dx && lastPlanned.y === -dy) return;
 
@@ -239,6 +246,12 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
 
   useEffect(() => {
     const onKeyDown = (e) => {
+      if ((status === 'ready' || status === 'won' || status === 'gameover') && e.key === 'Enter') {
+        e.preventDefault();
+        startGame();
+        return;
+      }
+
       if (e.key === ' ' || e.key === 'p' || e.key === 'P') {
         if (status === 'playing' || status === 'paused') {
           e.preventDefault();
@@ -256,10 +269,9 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [status, changeDirection, togglePause]);
+  }, [status, changeDirection, togglePause, startGame]);
 
-  // Stable game tick
-  const tickMs = Math.max(120, SPEED_PRESETS[speedKey] - Math.min(35, idx * 4));
+  const tickMs = Math.max(125, SPEED_PRESETS[speedKey] - Math.min(36, idx * 3));
 
   useEffect(() => {
     if (status !== 'playing') return;
@@ -269,6 +281,8 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
         dirRef.current = dirQueueRef.current.shift();
       }
       const d = dirRef.current;
+      setHeadDir(d);
+
       const g = gameRef.current;
       const prev = g.snake;
       const head = prev[0];
@@ -277,7 +291,6 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
         y: (head.y + d.y + ROWS) % ROWS,
       };
 
-      // Self collision (ignore tail tip since it moves away unless growing)
       const bodyToCheck = prev.slice(0, -1);
       if (bodyToCheck.some((seg) => seg.x === nextHead.x && seg.y === nextHead.y)) {
         if (soundEnabled) playErrorSound();
@@ -292,14 +305,26 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
 
         if (nextLives <= 0) {
           setStatus('gameover');
+          onRoundComplete?.({ score: g.score });
           return;
         }
 
         const resetSnake = [{ x: 4, y: 4 }, { x: 3, y: 4 }];
         dirRef.current = { x: 1, y: 0 };
         dirQueueRef.current = [];
+        setHeadDir({ x: 1, y: 0 });
         g.snake = resetSnake;
         setSnake(resetSnake);
+
+        // Relocate remaining foods safely if any overlaps the respawned snake
+        const collidesRespawn = g.foods.some(
+          (f) => Math.abs(f.x - resetSnake[0].x) + Math.abs(f.y - resetSnake[0].y) <= 2
+        );
+        if (collidesRespawn) {
+          const safeFoods = placeWordItems(g.foods, resetSnake);
+          g.foods = safeFoods;
+          setFoods(safeFoods);
+        }
         return;
       }
 
@@ -323,7 +348,7 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
           }
 
           triggerFeedback(
-            nextCombo > 1 ? `+${gained} SK 🔥` : `+${gained} SK`,
+            nextCombo > 1 ? `+${gained} ⚡ 🔥` : `+${gained} ⚡`,
             '#34d399',
             nextHead.x,
             nextHead.y
@@ -335,6 +360,7 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
 
           if (g.idx + 1 >= g.challenges.length) {
             setStatus('won');
+            onRoundComplete?.({ score: nextScore });
             if (soundEnabled) playVictorySound();
           } else {
             const nextIdx = g.idx + 1;
@@ -346,7 +372,6 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
           }
           return;
         } else {
-          // Wrong word eaten
           onProgress?.({ correct: false });
           if (soundEnabled) playErrorSound();
           triggerShake();
@@ -357,6 +382,17 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
             const updatedMistakes = [...g.mistakes, current];
             g.mistakes = updatedMistakes;
             setMistakes(updatedMistakes);
+          }
+          if (current) {
+            onMistake?.({
+              id: `snake:${level}:${current.answer}`,
+              prompt: current.prompt,
+              promptDe: current.promptDe || current.prompt,
+              answer: current.answer,
+              speakText: current.answer,
+              rule: `${current.answer} — ${current.prompt}`,
+              ruleDe: `${current.answer} — ${current.promptDe || current.prompt}`,
+            });
           }
 
           const nextLives = g.lives - 1;
@@ -371,6 +407,7 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
 
           if (nextLives <= 0) {
             setStatus('gameover');
+            onRoundComplete?.({ score: g.score });
             return;
           }
         }
@@ -382,9 +419,8 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
     }, tickMs);
 
     return () => clearInterval(interval);
-  }, [status, tickMs, soundEnabled, onProgress, triggerFeedback, triggerShake]);
+  }, [status, tickMs, soundEnabled, onProgress, onRoundComplete, onMistake, level, triggerFeedback, triggerShake]);
 
-  // Touch swipe handlers on the board
   const handleTouchStart = (e) => {
     if (status !== 'playing') return;
     const touch = e.touches[0];
@@ -405,7 +441,6 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
     } else {
       changeDirection(0, dy > 0 ? 1 : -1);
     }
-    // Reset anchor so continuous L-turns work without lifting finger
     touchStartRef.current = { x: touch.clientX, y: touch.clientY };
   };
 
@@ -443,7 +478,8 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
 
         {(status === 'playing' || status === 'paused') && currentChallenge && (
           <div style={{ fontSize: '1.05rem', fontWeight: 800 }}>
-            {t('snake.eatPrompt')} <span style={{ color: '#34d399' }}>«{currentChallenge.prompt}»</span>
+            {t('snake.eatPrompt')}{' '}
+            <span style={{ color: '#34d399' }}>«{pick(currentChallenge, 'prompt')}»</span>
           </div>
         )}
 
@@ -467,12 +503,13 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
               <Flame size={13} /> {t('snake.combo', { count: combo })}
             </span>
           )}
-          <span className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>⚡ {score} SK</span>
+          <span className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>⚡ {score}</span>
           {(status === 'playing' || status === 'paused') && (
             <button
               className="btn-ghost"
               onClick={togglePause}
               title={status === 'paused' ? t('snake.resume') : t('snake.pausedTitle')}
+              aria-label={status === 'paused' ? t('snake.resume') : t('snake.pausedTitle')}
               style={{ padding: '6px 9px' }}
             >
               {status === 'paused' ? <Play size={15} /> : <Pause size={15} />}
@@ -495,18 +532,7 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
           transition: 'border-color 0.2s',
         }}
       >
-        <div
-          style={{
-            position: 'relative',
-            display: 'grid',
-            gridTemplateColumns: `repeat(${COLS}, 1fr)`,
-            gridTemplateRows: `repeat(${ROWS}, 38px)`,
-            gap: 2,
-            background: 'rgba(10, 15, 30, 0.8)',
-            borderRadius: 12,
-            padding: 4,
-          }}
-        >
+        <div className="snake-board-grid">
           {Array.from({ length: COLS * ROWS }).map((_, cellIdx) => {
             const x = cellIdx % COLS;
             const y = Math.floor(cellIdx / COLS);
@@ -536,16 +562,18 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
                   transition: 'background 0.08s',
                 }}
               >
-                {isHead && renderSnakeEyes(dirRef.current)}
+                {isHead && renderSnakeEyes(headDir)}
 
                 {food && (
                   <div
                     style={{
                       position: 'absolute',
                       zIndex: 5,
+                      left: x <= 1 ? 0 : undefined,
+                      right: x >= COLS - 2 ? 0 : undefined,
                       padding: '4px 9px',
                       borderRadius: 8,
-                      background: 'rgba(139, 92, 246, 0.34)',
+                      background: 'rgba(139, 92, 246, 0.36)',
                       border: '1.5px solid #c084fc',
                       color: '#fff',
                       fontSize: '0.76rem',
@@ -588,7 +616,7 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
             style={{
               position: 'absolute',
               inset: 0,
-              background: 'rgba(10, 15, 30, 0.86)',
+              background: 'rgba(10, 15, 30, 0.88)',
               backdropFilter: 'blur(6px)',
               display: 'flex',
               flexDirection: 'column',
@@ -619,7 +647,6 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
               </p>
             )}
 
-            {/* Speed selector on Ready / Won / GameOver */}
             {status !== 'paused' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t('snake.speedLabel')}</span>
@@ -640,7 +667,6 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
               </div>
             )}
 
-            {/* Review mistakes at end of game */}
             {(status === 'won' || status === 'gameover') && mistakes.length > 0 && (
               <div
                 style={{
@@ -665,45 +691,56 @@ export default function WordSnake({ level, soundEnabled, onProgress }) {
                       style={{ padding: '4px 10px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}
                     >
                       <Volume2 size={13} color="#38bdf8" />
-                      <span>{m.prompt} → <strong>{m.answer}</strong></span>
+                      <span>{pick(m, 'prompt')} → <strong>{m.answer}</strong></span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            <button
-              className="btn-primary"
-              onClick={status === 'paused' ? togglePause : startGame}
-            >
-              {status === 'ready' ? (
-                <><Play size={17} /> {t('common.begin')}</>
-              ) : status === 'paused' ? (
-                <><Play size={17} /> {t('snake.resume')}</>
-              ) : (
-                <><RotateCcw size={17} /> {t('common.playAgain')}</>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {(status === 'won' || status === 'gameover') && mistakes.length > 0 && (
+                <button
+                  className="btn-ghost"
+                  onClick={() => startGame(mistakes)}
+                  style={{ borderColor: 'rgba(251, 191, 36, 0.45)', color: '#fbbf24' }}
+                >
+                  <RotateCcw size={16} /> {t('snake.retryMistakes', { count: mistakes.length })}
+                </button>
               )}
-            </button>
+              <button
+                className="btn-primary"
+                onClick={status === 'paused' ? togglePause : () => startGame()}
+              >
+                {status === 'ready' ? (
+                  <><Play size={17} /> {t('common.begin')}</>
+                ) : status === 'paused' ? (
+                  <><Play size={17} /> {t('snake.resume')}</>
+                ) : (
+                  <><RotateCcw size={17} /> {t('common.playAgain')}</>
+                )}
+              </button>
+            </div>
           </div>
         )}
       </div>
 
       {/* Controls hint + On-screen D-Pad */}
       <div style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 10 }}>
-        {t('snake.swipeHint')}
+        {t('snake.swipeHint')} · {t('snake.startHint')}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 10 }}>
-        <button className="btn-ghost" onClick={() => changeDirection(0, -1)} style={{ padding: '10px 18px' }}>
+        <button className="btn-ghost" onClick={() => changeDirection(0, -1)} style={{ padding: '10px 18px' }} aria-label="Up">
           <ArrowUp size={18} />
         </button>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn-ghost" onClick={() => changeDirection(-1, 0)} style={{ padding: '10px 18px' }}>
+          <button className="btn-ghost" onClick={() => changeDirection(-1, 0)} style={{ padding: '10px 18px' }} aria-label="Left">
             <ArrowLeft size={18} />
           </button>
-          <button className="btn-ghost" onClick={() => changeDirection(0, 1)} style={{ padding: '10px 18px' }}>
+          <button className="btn-ghost" onClick={() => changeDirection(0, 1)} style={{ padding: '10px 18px' }} aria-label="Down">
             <ArrowDown size={18} />
           </button>
-          <button className="btn-ghost" onClick={() => changeDirection(1, 0)} style={{ padding: '10px 18px' }}>
+          <button className="btn-ghost" onClick={() => changeDirection(1, 0)} style={{ padding: '10px 18px' }} aria-label="Right">
             <ArrowRight size={18} />
           </button>
         </div>

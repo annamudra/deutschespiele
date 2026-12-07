@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Atom,
   Lightbulb,
@@ -11,22 +11,15 @@ import {
   CheckCircle2,
   XCircle,
 } from 'lucide-react';
-import { PREFIX_LAB_ITEMS } from '../../data/gameData';
-import { playSuccessSound, playErrorSound, playVictorySound, speakGerman } from '../../utils/sound';
-import { useLanguage } from '../../i18n/LanguageContext';
+import { PREFIX_LAB_ITEMS } from '../../data/prefix';
+import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../../utils/sound';
+import { shuffle } from '../../utils/shuffle';
+import { useLanguage } from '../../i18n/useLanguage';
 
-function shuffle(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-export default function PrefixLab({ level, soundEnabled, onProgress }) {
+export default function PrefixLab({ level, soundEnabled, onProgress, onRoundComplete, onMistake }) {
   const { lang, t, pick } = useLanguage();
-  const [items, setItems] = useState([]);
+  useEffect(() => () => stopSpeech(), []);
+  const [items, setItems] = useState(() => shuffle(PREFIX_LAB_ITEMS[level] || PREFIX_LAB_ITEMS.B1));
   const [idx, setIdx] = useState(0);
   const [wrongPrefixes, setWrongPrefixes] = useState([]);
   const [showHint, setShowHint] = useState(false);
@@ -39,17 +32,21 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
   const [mistakeItems, setMistakeItems] = useState([]);
   const [finished, setFinished] = useState(false);
 
+  const scoreRef = useRef(0);
+
   const startRound = useCallback(
     (customItems = null) => {
-      const source = Array.isArray(customItems) && customItems.length > 0
-        ? customItems
-        : PREFIX_LAB_ITEMS[level] || PREFIX_LAB_ITEMS.B1;
+      const source =
+        Array.isArray(customItems) && customItems.length > 0
+          ? customItems
+          : PREFIX_LAB_ITEMS[level] || PREFIX_LAB_ITEMS.B1;
       setItems(shuffle(source));
       setIdx(0);
       setWrongPrefixes([]);
       setShowHint(false);
       setSolved(false);
       setSeparableGuess(null);
+      scoreRef.current = 0;
       setScore(0);
       setStreak(0);
       setMaxStreak(0);
@@ -59,10 +56,6 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
     },
     [level]
   );
-
-  useEffect(() => {
-    startRound();
-  }, [startRound]);
 
   const current = items[idx];
 
@@ -81,13 +74,14 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
         const comboBonus = cleanFirstTry ? Math.min(15, streak * 3) : 0;
         const earned = Math.max(15, 30 - wrongPrefixes.length * 5 - (showHint ? 5 : 0)) + comboBonus;
 
-        setScore((s) => s + earned);
+        scoreRef.current += earned;
+        setScore(scoreRef.current);
         setStreak(nextStreak);
         setMaxStreak((m) => Math.max(m, nextStreak));
         if (cleanFirstTry) {
           setFirstTryCount((c) => c + 1);
         }
-        onProgress?.({ correct: true, points: earned });
+        onProgress?.({ correct: true, points: earned, combo: nextStreak });
         setSolved(true);
 
         if (soundEnabled) {
@@ -101,10 +95,19 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
           prev.some((item) => item.fullWord === current.fullWord) ? prev : [...prev, current]
         );
         onProgress?.({ correct: false });
+        onMistake?.({
+          id: `prefix:${level}:${current.fullWord}`,
+          prompt: `___ + ${current.base} → «${current.ua}»`,
+          promptDe: `___ + ${current.base} → „${current.uaDe || current.ua}“`,
+          answer: `${current.fullWord} (${current.praesens})`,
+          speakText: current.example || current.fullWord,
+          rule: `${current.prefixMeaning}. ${current.hint}`,
+          ruleDe: `${current.prefixMeaningDe || current.prefixMeaning}. ${current.hintDe || current.hint}`,
+        });
         if (soundEnabled) playErrorSound();
       }
     },
-    [solved, current, wrongPrefixes, streak, showHint, onProgress, soundEnabled]
+    [solved, current, wrongPrefixes, streak, showHint, onProgress, onMistake, level, soundEnabled]
   );
 
   const handleSeparableGuess = useCallback(
@@ -114,8 +117,10 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
       setSeparableGuess(isRight ? 'correct' : 'wrong');
 
       if (isRight) {
-        setScore((s) => s + 10);
-        onProgress?.({ correct: true, points: 10 });
+        scoreRef.current += 10;
+        setScore(scoreRef.current);
+        // Bonus points without distorting core prefix attempt accuracy
+        onProgress?.({ correct: true, points: 10, countAttempt: false });
         if (soundEnabled) playSuccessSound(Math.max(2, streak + 1));
       } else {
         if (soundEnabled) playErrorSound();
@@ -127,6 +132,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
   const handleNext = useCallback(() => {
     if (idx + 1 >= items.length) {
       setFinished(true);
+      onRoundComplete?.({ score: scoreRef.current });
       if (soundEnabled) playVictorySound();
     } else {
       setIdx((i) => i + 1);
@@ -135,7 +141,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
       setSolved(false);
       setSeparableGuess(null);
     }
-  }, [idx, items.length, soundEnabled]);
+  }, [idx, items.length, soundEnabled, onRoundComplete]);
 
   useEffect(() => {
     if (finished || !current) return;
@@ -180,7 +186,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
         <div style={{ fontSize: '3rem', marginBottom: 10 }}>⚛️</div>
         <h2 style={{ margin: '0 0 8px', fontSize: '1.75rem' }}>{t('prefix.finishedTitle')}</h2>
         <p style={{ color: 'var(--text-muted)', margin: '0 0 20px' }}>
-          {t('prefix.finishedSub', { level })} <strong style={{ color: '#38bdf8' }}>+{score} SK</strong>
+          {t('prefix.finishedSub', { level })} <strong style={{ color: '#38bdf8' }}>+{score} ⚡</strong>
         </p>
 
         <div
@@ -231,7 +237,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
                     <strong style={{ color: '#f8fafc' }}>
                       {item.separable ? `${item.answer}·${item.base}` : item.fullWord}
                     </strong>{' '}
-                    <span style={{ color: 'var(--text-muted)' }}>— {item.ua}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>— {pick(item, 'ua')}</span>
                   </div>
                   <button
                     className="btn-ghost"
@@ -321,7 +327,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
               </button>
             )}
             <span className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>
-              ⚡ {score} SK
+              ⚡ {score}
             </span>
           </div>
         </div>
@@ -356,7 +362,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
           {t('prefix.promptLabel')}
         </div>
         <div style={{ fontSize: '1.32rem', fontWeight: 800, color: '#f8fafc', marginBottom: 22 }}>
-          «{current.ua}»
+          «{pick(current, 'ua')}»
         </div>
 
         {/* Formula Slot */}
@@ -493,7 +499,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress }) {
                   <>
                     <CheckCircle2 size={17} color="#34d399" />
                     <span style={{ color: '#34d399' }}>
-                      {t('prefix.separableCorrect', { prefix: current.answer, type: typeTag })} (+10 SK)
+                      {t('prefix.separableCorrect', { prefix: current.answer, type: typeTag })} (+10 ⚡)
                     </span>
                   </>
                 ) : (

@@ -12,30 +12,26 @@ import {
   Zap,
   CheckCircle2,
   AlertCircle,
+  Pause,
+  Play,
 } from 'lucide-react';
-import { SWIPE_CARDS } from '../../data/gameData';
-import { playSuccessSound, playErrorSound, playVictorySound, speakGerman } from '../../utils/sound';
-import { useLanguage } from '../../i18n/LanguageContext';
+import { SWIPE_CARDS } from '../../data/swipe';
+import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../../utils/sound';
+import { shuffle } from '../../utils/shuffle';
+import { useLanguage } from '../../i18n/useLanguage';
 
 const BLITZ_SECONDS = 10;
 const BLITZ_LIVES = 3;
 
-function shuffle(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-export default function SwipeDuel({ level, soundEnabled, onProgress }) {
+export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComplete, onMistake }) {
   const { t, pick } = useLanguage();
+  useEffect(() => () => stopSpeech(), []);
   const [mode, setMode] = useState('classic'); // 'classic' | 'blitz'
-  const [cards, setCards] = useState([]);
+  const [cards, setCards] = useState(() => shuffle(SWIPE_CARDS[level] || SWIPE_CARDS.B1));
   const [idx, setIdx] = useState(0);
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
@@ -47,6 +43,8 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
   const [finished, setFinished] = useState(false);
 
   const startXRef = useRef(0);
+  const timeLeftRef = useRef(BLITZ_SECONDS);
+  const scoreRef = useRef(0);
 
   const startRound = useCallback(
     (customCards = null, targetMode = mode) => {
@@ -55,12 +53,15 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
       setIdx(0);
       setDragX(0);
       setIsDragging(false);
+      setIsPaused(false);
       setFeedback(null);
+      scoreRef.current = 0;
       setScore(0);
       setCombo(0);
       setBestCombo(0);
       setCorrectCount(0);
       setLives(BLITZ_LIVES);
+      timeLeftRef.current = BLITZ_SECONDS;
       setTimeLeft(BLITZ_SECONDS);
       setMistakes([]);
       setFinished(false);
@@ -68,10 +69,6 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
     },
     [level, mode]
   );
-
-  useEffect(() => {
-    startRound();
-  }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = cards[idx];
   const nextCard = cards[idx + 1];
@@ -88,11 +85,12 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
       let speedBonus = 0;
       if (isCorrect) {
         const nextCombo = combo + 1;
-        if (mode === 'blitz' && timeLeft >= 6) {
-          speedBonus = Math.ceil(timeLeft);
+        if (mode === 'blitz' && timeLeftRef.current >= 6) {
+          speedBonus = Math.ceil(timeLeftRef.current);
         }
         const earned = 18 + nextCombo * 4 + speedBonus;
-        setScore((s) => s + earned);
+        scoreRef.current += earned;
+        setScore(scoreRef.current);
         setCombo(nextCombo);
         setBestCombo((b) => Math.max(b, nextCombo));
         setCorrectCount((c) => c + 1);
@@ -105,42 +103,64 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
         }
         setMistakes((prev) => [...prev, current]);
         onProgress?.({ correct: false });
+        onMistake?.({
+          id: `swipe:${level}:${current.text.slice(0, 28)}`,
+          prompt: `${current.text} (${current.topic})`,
+          promptDe: `${current.text} (${current.topic})`,
+          answer: current.isValid ? `✓ ${current.text}` : current.correction || current.text,
+          speakText: current.isValid ? current.text : current.correction || current.text,
+          rule: current.note,
+          ruleDe: current.noteDe,
+        });
         if (soundEnabled) playErrorSound();
       }
 
       setDragX(isTimeout ? 0 : swipedRight ? 150 : -150);
       setFeedback({ isCorrect, isTimeout, speedBonus, card: current });
     },
-    [feedback, current, combo, mode, timeLeft, soundEnabled, onProgress]
+    [feedback, current, combo, mode, soundEnabled, onProgress, onMistake, level]
   );
 
-  // Blitz per-card countdown timer
+  // Blitz per-card countdown timer (clean interval, no state-in-effect warnings)
   useEffect(() => {
-    if (mode !== 'blitz' || finished || feedback || !current) return;
-    if (timeLeft <= 0) {
-      handleDecision(false, true);
-      return;
-    }
-    const timer = setTimeout(() => setTimeLeft((tLeft) => tLeft - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [mode, finished, feedback, current, timeLeft, handleDecision]);
+    if (mode !== 'blitz' || finished || isPaused || feedback || !current) return;
+    const interval = setInterval(() => {
+      const next = Math.max(0, timeLeftRef.current - 1);
+      timeLeftRef.current = next;
+      setTimeLeft(next);
+      if (next <= 0) {
+        clearInterval(interval);
+        handleDecision(false, true);
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [mode, finished, isPaused, feedback, current, handleDecision]);
 
   const handleNext = useCallback(() => {
     const outOfLives = mode === 'blitz' && lives <= 0;
     if (outOfLives || idx + 1 >= cards.length) {
       setFinished(true);
+      onRoundComplete?.({ score: scoreRef.current });
       if (soundEnabled && !outOfLives) playVictorySound();
     } else {
       setIdx((i) => i + 1);
       setDragX(0);
       setFeedback(null);
+      setIsPaused(false);
+      timeLeftRef.current = BLITZ_SECONDS;
       setTimeLeft(BLITZ_SECONDS);
     }
-  }, [mode, lives, idx, cards.length, soundEnabled]);
+  }, [mode, lives, idx, cards.length, soundEnabled, onRoundComplete]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
       if (finished) return;
+      if (mode === 'blitz' && !feedback && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setIsPaused((p) => !p);
+        return;
+      }
+      if (isPaused) return;
       if (!feedback) {
         if (e.key === 'ArrowLeft') handleDecision(false);
         if (e.key === 'ArrowRight') handleDecision(true);
@@ -151,22 +171,22 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [finished, feedback, handleDecision, handleNext]);
+  }, [finished, mode, isPaused, feedback, handleDecision, handleNext]);
 
   const onPointerDown = (e) => {
-    if (feedback) return;
+    if (feedback || isPaused) return;
     setIsDragging(true);
     startXRef.current = e.clientX;
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e) => {
-    if (!isDragging || feedback) return;
+    if (!isDragging || feedback || isPaused) return;
     setDragX(e.clientX - startXRef.current);
   };
 
   const onPointerUp = () => {
-    if (!isDragging || feedback) return;
+    if (!isDragging || feedback || isPaused) return;
     setIsDragging(false);
     if (dragX > 85) {
       handleDecision(true);
@@ -179,7 +199,6 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
 
   const switchMode = (newMode) => {
     if (newMode === mode) return;
-    setMode(newMode);
     startRound(null, newMode);
   };
 
@@ -207,7 +226,7 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
               {t('swipe.accuracy')} <strong style={{ color: '#34d399' }}>{correctCount} / {answeredCount}</strong>
             </span>
             <span>
-              {t('swipe.earned')} <strong style={{ color: '#38bdf8' }}>+{score} SK</strong>
+              {t('swipe.earned')} <strong style={{ color: '#38bdf8' }}>+{score} ⚡</strong>
             </span>
             <span>
               {t('swipe.bestCombo')} <strong style={{ color: '#fbbf24' }}>x{bestCombo}</strong>
@@ -261,8 +280,18 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
                     fontSize: '0.88rem',
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: m.isValid ? '#34d399' : '#fb7185', marginBottom: 3 }}>
-                    «{m.text}»
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ fontWeight: 700, color: m.isValid ? '#34d399' : '#fb7185', marginBottom: 3 }}>
+                      «{m.text}»
+                    </div>
+                    <button
+                      className="btn-ghost"
+                      onClick={() => speakGerman(m.correction || m.text)}
+                      style={{ padding: '4px 7px', flexShrink: 0 }}
+                      aria-label={t('common.speak')}
+                    >
+                      <Volume2 size={13} color="#38bdf8" />
+                    </button>
                   </div>
                   {m.correction && (
                     <div style={{ color: '#34d399', fontWeight: 600, marginBottom: 3 }}>
@@ -358,7 +387,7 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {mode === 'blitz' && (
               <>
                 <span
@@ -372,7 +401,8 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
                     color: timeLeft <= 3 ? '#fb7185' : '#fbbf24',
                   }}
                 >
-                  <Timer size={15} /> {timeLeft}s
+                  <Timer size={15} /> {timeLeft}
+                  {t('common.secUnit')}
                 </span>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                   {Array.from({ length: BLITZ_LIVES }).map((_, i) => (
@@ -384,10 +414,21 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
                     />
                   ))}
                 </div>
+                {!feedback && (
+                  <button
+                    className="btn-ghost"
+                    onClick={() => setIsPaused((p) => !p)}
+                    title={isPaused ? t('common.resume') : t('common.pause')}
+                    aria-label={isPaused ? t('common.resume') : t('common.pause')}
+                    style={{ padding: '5px 8px' }}
+                  >
+                    {isPaused ? <Play size={14} /> : <Pause size={14} />}
+                  </button>
+                )}
               </>
             )}
             <span className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>
-              ⚡ {score} SK
+              ⚡ {score}
             </span>
           </div>
         </div>
@@ -412,257 +453,286 @@ export default function SwipeDuel({ level, soundEnabled, onProgress }) {
         </div>
       </div>
 
-      {/* Swipe Card Stage (with deck stack) */}
-      <div style={{ position: 'relative', minHeight: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
-        {/* Next card preview behind current */}
-        {nextCard && (
-          <div
-            className="glass-panel"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              minHeight: 220,
-              transform: 'scale(0.95) translateY(10px)',
-              opacity: 0.4,
-              pointerEvents: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '32px 26px',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-              «{nextCard.text}»
-            </div>
-          </div>
-        )}
-
-        {/* Active card */}
+      {isPaused ? (
         <div
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          className="glass-panel"
+          className="glass-panel animate-pop"
           style={{
-            width: '100%',
-            minHeight: 220,
-            padding: '32px 26px',
+            minHeight: 250,
+            padding: '36px 24px',
+            textAlign: 'center',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            textAlign: 'center',
-            cursor: feedback ? 'default' : isDragging ? 'grabbing' : 'grab',
-            touchAction: 'none',
-            transform: `translateX(${dragX}px) rotate(${dragX * 0.055}deg)`,
-            transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s',
-            borderWidth: 2,
-            borderColor: feedback
-              ? feedback.isCorrect
-                ? '#34d399'
-                : '#fb7185'
-              : rightRatio > 0.2
-              ? `rgba(52, 211, 153, ${0.3 + rightRatio * 0.7})`
-              : leftRatio > 0.2
-              ? `rgba(251, 113, 133, ${0.3 + leftRatio * 0.7})`
-              : 'var(--border-subtle)',
-            position: 'relative',
-            zIndex: 2,
+            gap: 12,
           }}
         >
-          {/* Topic Badge */}
-          {current.topic && (
-            <span
-              className="mono"
-              style={{
-                position: 'absolute',
-                top: 14,
-                padding: '3px 10px',
-                borderRadius: 99,
-                background: 'rgba(56, 189, 248, 0.12)',
-                border: '1px solid rgba(56, 189, 248, 0.28)',
-                color: '#38bdf8',
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                letterSpacing: '0.02em',
-              }}
-            >
-              {current.topic}
-            </span>
-          )}
-
-          {/* Stamps */}
-          {rightRatio > 0.15 && (
-            <div
-              className="mono"
-              style={{
-                position: 'absolute',
-                top: 16,
-                left: 18,
-                padding: '4px 12px',
-                border: '2px solid #34d399',
-                borderRadius: 10,
-                color: '#34d399',
-                fontWeight: 800,
-                opacity: rightRatio,
-                transform: 'rotate(-8deg)',
-              }}
-            >
-              {t('swipe.stampTrue')}
-            </div>
-          )}
-          {leftRatio > 0.15 && (
-            <div
-              className="mono"
-              style={{
-                position: 'absolute',
-                top: 16,
-                right: 18,
-                padding: '4px 12px',
-                border: '2px solid #fb7185',
-                borderRadius: 10,
-                color: '#fb7185',
-                fontWeight: 800,
-                opacity: leftRatio,
-                transform: 'rotate(8deg)',
-              }}
-            >
-              {t('swipe.stampFake')}
-            </div>
-          )}
-
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, lineHeight: 1.45, maxWidth: 480, marginTop: 10 }}>
-            «{current.text}»
+          <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>{t('common.pausedTitle')}</div>
+          <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', maxWidth: 340 }}>
+            {t('common.pausedHint')}
           </div>
-
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              speakGerman(current.text);
-            }}
-            className="btn-ghost"
-            style={{ marginTop: 14, padding: '6px 12px', fontSize: '0.82rem' }}
-          >
-            <Volume2 size={15} color="#38bdf8" /> {t('common.listen')}
+          <button className="btn-primary" onClick={() => setIsPaused(false)}>
+            <Play size={17} /> {t('common.resume')}
           </button>
         </div>
-      </div>
-
-      {/* Action Buttons or Feedback */}
-      {!feedback ? (
-        <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-            <button
-              onClick={() => handleDecision(false)}
-              style={{
-                padding: '15px 18px',
-                borderRadius: 16,
-                border: '1.5px solid rgba(251, 113, 133, 0.5)',
-                background: 'rgba(251, 113, 133, 0.14)',
-                color: '#fb7185',
-                fontWeight: 800,
-                fontSize: '1rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-              }}
-            >
-              <ThumbsDown size={18} /> {t('swipe.btnFake')}
-            </button>
-            <button
-              onClick={() => handleDecision(true)}
-              style={{
-                padding: '15px 18px',
-                borderRadius: 16,
-                border: '1.5px solid rgba(52, 211, 153, 0.5)',
-                background: 'rgba(52, 211, 153, 0.14)',
-                color: '#34d399',
-                fontWeight: 800,
-                fontSize: '1rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-              }}
-            >
-              <ThumbsUp size={18} /> {t('swipe.btnTrue', { level })}
-            </button>
-          </div>
-          <div style={{ textAlign: 'center', marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            {t('swipe.shortcutsHint')}
-          </div>
-        </>
       ) : (
-        <div
-          className="glass-panel animate-pop"
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-            borderColor: feedback.isCorrect ? 'rgba(52, 211, 153, 0.45)' : 'rgba(251, 113, 133, 0.45)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flex: 1, minWidth: 220, fontSize: '0.94rem' }}>
-              <Sparkles size={18} color={feedback.isCorrect ? '#34d399' : '#fb7185'} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                {feedback.isTimeout && (
-                  <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 4 }}>
-                    {t('swipe.timeout')}
-                  </div>
-                )}
-                {feedback.speedBonus > 0 && (
-                  <div className="mono" style={{ fontSize: '0.8rem', color: '#fbbf24', fontWeight: 700, marginBottom: 3 }}>
-                    ⚡ {t('swipe.speedBonus', { bonus: feedback.speedBonus })}
-                  </div>
-                )}
-                <span>{pick(feedback.card, 'note')}</span>
+        <>
+          {/* Swipe Card Stage (with deck stack) */}
+          <div style={{ position: 'relative', minHeight: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
+            {/* Next card preview behind current */}
+            {nextCard && (
+              <div
+                className="glass-panel"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  minHeight: 220,
+                  transform: 'scale(0.95) translateY(10px)',
+                  opacity: 0.4,
+                  pointerEvents: 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '32px 26px',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                  «{nextCard.text}»
+                </div>
               </div>
-            </div>
-            <button className="btn-primary" onClick={handleNext}>
-              {mode === 'blitz' && lives <= 0
-                ? t('common.results')
-                : idx + 1 >= cards.length
-                ? t('common.results')
-                : t('common.next')}{' '}
-              <ArrowRight size={17} />
-            </button>
-          </div>
+            )}
 
-          {feedback.card.correction && (
+            {/* Active card */}
             <div
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              className="glass-panel"
               style={{
+                width: '100%',
+                minHeight: 220,
+                padding: '32px 26px',
                 display: 'flex',
+                flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                padding: '9px 13px',
-                borderRadius: 12,
-                background: 'rgba(52, 211, 153, 0.1)',
-                border: '1px solid rgba(52, 211, 153, 0.3)',
-                fontSize: '0.9rem',
+                justifyContent: 'center',
+                textAlign: 'center',
+                cursor: feedback ? 'default' : isDragging ? 'grabbing' : 'grab',
+                touchAction: 'none',
+                transform: `translateX(${dragX}px) rotate(${dragX * 0.055}deg)`,
+                transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s',
+                borderWidth: 2,
+                borderColor: feedback
+                  ? feedback.isCorrect
+                    ? '#34d399'
+                    : '#fb7185'
+                  : rightRatio > 0.2
+                  ? `rgba(52, 211, 153, ${0.3 + rightRatio * 0.7})`
+                  : leftRatio > 0.2
+                  ? `rgba(251, 113, 133, ${0.3 + leftRatio * 0.7})`
+                  : 'var(--border-subtle)',
+                position: 'relative',
+                zIndex: 2,
               }}
             >
-              <div>
-                <span style={{ color: '#34d399', fontWeight: 700, marginRight: 6 }}>{t('swipe.correctVersion')}</span>
-                <span style={{ fontWeight: 600 }}>«{feedback.card.correction}»</span>
+              {/* Topic Badge */}
+              {current.topic && (
+                <span
+                  className="mono"
+                  style={{
+                    position: 'absolute',
+                    top: 14,
+                    padding: '3px 10px',
+                    borderRadius: 99,
+                    background: 'rgba(56, 189, 248, 0.12)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    color: '#38bdf8',
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  {current.topic}
+                </span>
+              )}
+
+              {/* Stamps */}
+              {rightRatio > 0.15 && (
+                <div
+                  className="mono"
+                  style={{
+                    position: 'absolute',
+                    top: 16,
+                    left: 18,
+                    padding: '4px 12px',
+                    border: '2px solid #34d399',
+                    borderRadius: 10,
+                    color: '#34d399',
+                    fontWeight: 800,
+                    opacity: rightRatio,
+                    transform: 'rotate(-8deg)',
+                  }}
+                >
+                  {t('swipe.stampTrue')}
+                </div>
+              )}
+              {leftRatio > 0.15 && (
+                <div
+                  className="mono"
+                  style={{
+                    position: 'absolute',
+                    top: 16,
+                    right: 18,
+                    padding: '4px 12px',
+                    border: '2px solid #fb7185',
+                    borderRadius: 10,
+                    color: '#fb7185',
+                    fontWeight: 800,
+                    opacity: leftRatio,
+                    transform: 'rotate(8deg)',
+                  }}
+                >
+                  {t('swipe.stampFake')}
+                </div>
+              )}
+
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, lineHeight: 1.45, maxWidth: 480, marginTop: 10 }}>
+                «{current.text}»
               </div>
+
               <button
-                onClick={() => speakGerman(feedback.card.correction)}
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  speakGerman(current.text);
+                }}
                 className="btn-ghost"
-                style={{ padding: '4px 10px', fontSize: '0.78rem', flexShrink: 0 }}
+                style={{ marginTop: 14, padding: '6px 12px', fontSize: '0.82rem' }}
               >
-                <Volume2 size={14} color="#34d399" />
+                <Volume2 size={15} color="#38bdf8" /> {t('common.listen')}
               </button>
             </div>
+          </div>
+
+          {/* Action Buttons or Feedback */}
+          {!feedback ? (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                <button
+                  onClick={() => handleDecision(false)}
+                  style={{
+                    padding: '15px 18px',
+                    borderRadius: 16,
+                    border: '1.5px solid rgba(251, 113, 133, 0.5)',
+                    background: 'rgba(251, 113, 133, 0.14)',
+                    color: '#fb7185',
+                    fontWeight: 800,
+                    fontSize: '1rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <ThumbsDown size={18} /> {t('swipe.btnFake')}
+                </button>
+                <button
+                  onClick={() => handleDecision(true)}
+                  style={{
+                    padding: '15px 18px',
+                    borderRadius: 16,
+                    border: '1.5px solid rgba(52, 211, 153, 0.5)',
+                    background: 'rgba(52, 211, 153, 0.14)',
+                    color: '#34d399',
+                    fontWeight: 800,
+                    fontSize: '1rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <ThumbsUp size={18} /> {t('swipe.btnTrue', { level })}
+                </button>
+              </div>
+              <div style={{ textAlign: 'center', marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                {mode === 'blitz' ? t('swipe.shortcutsHintBlitz') : t('swipe.shortcutsHint')}
+              </div>
+            </>
+          ) : (
+            <div
+              className="glass-panel animate-pop"
+              style={{
+                padding: '16px 20px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+                borderColor: feedback.isCorrect ? 'rgba(52, 211, 153, 0.45)' : 'rgba(251, 113, 133, 0.45)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flex: 1, minWidth: 220, fontSize: '0.94rem' }}>
+                  <Sparkles size={18} color={feedback.isCorrect ? '#34d399' : '#fb7185'} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    {feedback.isTimeout && (
+                      <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 4 }}>
+                        {t('swipe.timeout')}
+                      </div>
+                    )}
+                    {feedback.speedBonus > 0 && (
+                      <div className="mono" style={{ fontSize: '0.8rem', color: '#fbbf24', fontWeight: 700, marginBottom: 3 }}>
+                        ⚡ {t('swipe.speedBonus', { bonus: feedback.speedBonus })}
+                      </div>
+                    )}
+                    <span>{pick(feedback.card, 'note')}</span>
+                  </div>
+                </div>
+                <button className="btn-primary" onClick={handleNext}>
+                  {mode === 'blitz' && lives <= 0
+                    ? t('common.results')
+                    : idx + 1 >= cards.length
+                    ? t('common.results')
+                    : t('common.next')}{' '}
+                  <ArrowRight size={17} />
+                </button>
+              </div>
+
+              {feedback.card.correction && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '9px 13px',
+                    borderRadius: 12,
+                    background: 'rgba(52, 211, 153, 0.1)',
+                    border: '1px solid rgba(52, 211, 153, 0.3)',
+                    fontSize: '0.9rem',
+                  }}
+                >
+                  <div>
+                    <span style={{ color: '#34d399', fontWeight: 700, marginRight: 6 }}>{t('swipe.correctVersion')}</span>
+                    <span style={{ fontWeight: 600 }}>«{feedback.card.correction}»</span>
+                  </div>
+                  <button
+                    onClick={() => speakGerman(feedback.card.correction)}
+                    className="btn-ghost"
+                    style={{ padding: '4px 10px', fontSize: '0.78rem', flexShrink: 0 }}
+                    aria-label={t('common.speak')}
+                  >
+                    <Volume2 size={14} color="#34d399" />
+                  </button>
+                </div>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );

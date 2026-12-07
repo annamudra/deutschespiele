@@ -1,16 +1,36 @@
-# React + Vite
+# DeutschArena — Ігрова платформа для німецької (B1 · B2 · C1)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Інтерактивний тренажер із **10 мовними іграми**, **Міксом дня**, глобальною **Книгою помилок** (інтервальне повторення), озвучкою німецьких фраз (Web Speech API) та підтримкою двох мов інтерфейсу (**UK / DE**).
 
-Currently, two official plugins are available:
+## Ігри на платформі
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Свайп-дуель** — швидке розпізнавання граматичних і лексичних пасток (Класика / Бліц).
+- **Neon-Turm** — стрибки по неоновій вежі з вибором правильних конструкцій.
+- **Змійка-складач** — аркада на сітці для закріплення лексики.
+- **Artikel-Sturm** — падаючі іменники й портали `DER / DIE / DAS` із золотими словами.
+- **Satz-Chirurg** — пошук і виправлення прихованої помилки прямо в реченні.
+- **Präfix-Lab** — реактор німецьких префіксів (`trennbar / untrennbar`, приклади, словотвірні родини).
+- **Wort-Duell** — контекстний детектив на керування дієслів, сполучники й сталі вирази.
+- **Verbindung-Matrix** — бліц-з’єднання Nomen-Verb-Verbindungen у 2 колонки.
+- **Kasus-Sprint** — спринт відмінків і закінчень прикметників та артиклів.
+- **Wort-Grid 4×4** — німецький аналог *Connections* (по 6 сіток на кожен рівень).
 
-## React Compiler
+## Основні можливості
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **3 рівні складності:** `B1`, `B2`, `C1` з окремими рекордами й точністю для кожної гри.
+- **Книга помилок:** помилки з усіх 10 ігор автоматично збираються в спільний тренажер; елемент вважається засвоєним після 2 правильних повторень поспіль.
+- **Денна ціль, серія днів і «Мікс дня»:** щоденна ціль (25 правильних відповідей), лічильник днів поспіль та коротке тренування з 3 механік.
+- **Повний режим занурення `DE`:** німецькі дефініції та пояснення без підказок українською.
+- **Озвучка й темп:** перемикач швидкості вимови `0.8× / 1.0×` і звукові ефекти Web Audio API.
+- **PWA та швидкий старт:** дані ігор розбиті по окремих модулях (lazy loading), сайт можна встановити на телефон і запускати офлайн.
 
-## Expanding the Oxlint configuration
+## Команди
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```bash
+npm install      # встановити залежності
+npm run dev      # локальний сервер розробки
+npm run lint     # перевірка коду (oxlint)
+npm test         # автотести цілісності даних і логіки
+npm run build    # збірка для продакшену
+npm run preview  # перегляд зібраної версії
+```

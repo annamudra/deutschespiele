@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   Zap,
   Layers,
@@ -10,133 +10,278 @@ import {
   Stethoscope,
   Atom,
   Flame,
-  Footprints,
+  ChevronsUp,
   Gamepad2,
   RotateCcw,
+  Trophy,
+  Scale,
+  LayoutGrid,
+  BookOpenCheck,
+  Shuffle,
+  Gauge,
+  CheckCircle2,
 } from 'lucide-react';
-import { LEVELS } from './data/gameData';
-import { useLanguage } from './i18n/LanguageContext';
+import { LEVELS } from './data/levels';
+import { useLanguage } from './i18n/useLanguage';
+import { stopSpeech, getSpeechRate, setSpeechRate } from './utils/sound';
+import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
 import {
-  EMPTY_SPRACHKRAFT,
+  createEmptySprachkraft,
   applyAttempt,
+  recordGameRound,
+  getGameStats,
   getSprachkraftMeta,
   loadSprachkraft,
   saveSprachkraft,
 } from './utils/sprachkraft';
-import ArtikelStorm from './components/games/ArtikelStorm';
-import ContextDuel from './components/games/ContextDuel';
-import PairMatrix from './components/games/PairMatrix';
-import SatzChirurg from './components/games/SatzChirurg';
-import PrefixLab from './components/games/PrefixLab';
-import SwipeDuel from './components/games/SwipeDuel';
-import LanguageRunner from './components/games/LanguageRunner';
-import WordSnake from './components/games/WordSnake';
+import {
+  loadMistakes,
+  saveMistakes,
+  addMistake,
+  reviewMistake,
+  removeMistake,
+  clearMistakes,
+} from './utils/mistakeBank';
+
+const ArtikelStorm = lazy(() => import('./components/games/ArtikelStorm'));
+const ContextDuel = lazy(() => import('./components/games/ContextDuel'));
+const PairMatrix = lazy(() => import('./components/games/PairMatrix'));
+const SatzChirurg = lazy(() => import('./components/games/SatzChirurg'));
+const PrefixLab = lazy(() => import('./components/games/PrefixLab'));
+const SwipeDuel = lazy(() => import('./components/games/SwipeDuel'));
+const NeonTurm = lazy(() => import('./components/games/NeonTurm'));
+const WordSnake = lazy(() => import('./components/games/WordSnake'));
+const KasusSprint = lazy(() => import('./components/games/KasusSprint'));
+const WortGrid = lazy(() => import('./components/games/WortGrid'));
+const MistakeTrainer = lazy(() => import('./components/MistakeTrainer'));
+const DailyMix = lazy(() => import('./components/DailyMix'));
 
 const GAMES = [
-  {
-    id: 'swipe',
-    icon: Flame,
-    color: '#fb923c',
-    bg: 'rgba(251, 146, 60, 0.14)',
-  },
-  {
-    id: 'runner',
-    icon: Footprints,
-    color: '#2dd4bf',
-    bg: 'rgba(45, 212, 191, 0.14)',
-  },
-  {
-    id: 'snake',
-    icon: Gamepad2,
-    color: '#a3e635',
-    bg: 'rgba(163, 230, 53, 0.14)',
-  },
-  {
-    id: 'artikel',
-    icon: Target,
-    color: '#38bdf8',
-    bg: 'rgba(56, 189, 248, 0.14)',
-  },
-  {
-    id: 'chirurg',
-    icon: Stethoscope,
-    color: '#fb7185',
-    bg: 'rgba(251, 113, 133, 0.14)',
-  },
-  {
-    id: 'prefix',
-    icon: Atom,
-    color: '#f472b6',
-    bg: 'rgba(244, 114, 182, 0.14)',
-  },
-  {
-    id: 'duel',
-    icon: Zap,
-    color: '#fbbf24',
-    bg: 'rgba(251, 191, 36, 0.14)',
-  },
-  {
-    id: 'matrix',
-    icon: Layers,
-    color: '#34d399',
-    bg: 'rgba(52, 211, 153, 0.14)',
-  },
+  { id: 'swipe', category: 'grammar', icon: Flame, color: '#fb923c', bg: 'rgba(251, 146, 60, 0.14)' },
+  { id: 'turm', category: 'arcade', icon: ChevronsUp, color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.14)' },
+  { id: 'snake', category: 'arcade', icon: Gamepad2, color: '#a3e635', bg: 'rgba(163, 230, 53, 0.14)' },
+  { id: 'artikel', category: 'arcade', icon: Target, color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)' },
+  { id: 'chirurg', category: 'grammar', icon: Stethoscope, color: '#fb7185', bg: 'rgba(251, 113, 133, 0.14)' },
+  { id: 'prefix', category: 'vocab', icon: Atom, color: '#f472b6', bg: 'rgba(244, 114, 182, 0.14)' },
+  { id: 'duel', category: 'grammar', icon: Zap, color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.14)' },
+  { id: 'matrix', category: 'vocab', icon: Layers, color: '#34d399', bg: 'rgba(52, 211, 153, 0.14)' },
+  { id: 'kasus', category: 'grammar', icon: Scale, color: '#818cf8', bg: 'rgba(129, 140, 248, 0.15)' },
+  { id: 'grid', category: 'vocab', icon: LayoutGrid, color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.14)' },
 ];
+
+const VALID_VIEWS = new Set([...GAMES.map((g) => g.id), 'mistakes', 'mix']);
+const VALID_LEVELS = new Set(Object.keys(LEVELS));
+
+const CATEGORIES = [
+  { id: 'all', labelKey: 'home.filterAll' },
+  { id: 'grammar', labelKey: 'home.filterGrammar' },
+  { id: 'vocab', labelKey: 'home.filterVocab' },
+  { id: 'arcade', labelKey: 'home.filterArcade' },
+];
+
+function parseHashRoute() {
+  if (typeof window === 'undefined') return { view: null, level: null };
+  const cleaned = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!cleaned) return { view: null, level: null };
+  const [rawView, rawLevel] = cleaned.split('/');
+  const view = VALID_VIEWS.has(rawView) ? rawView : null;
+  const upperLevel = rawLevel ? rawLevel.toUpperCase() : null;
+  const level = upperLevel && VALID_LEVELS.has(upperLevel) ? upperLevel : null;
+  return { view, level };
+}
+
+function buildHash(view, level) {
+  return view ? `#${view}/${level}` : '';
+}
 
 export default function App() {
   const { lang, setLang, t, pick } = useLanguage();
-  const [level, setLevel] = useState(() => localStorage.getItem('da_level') || 'B1');
-  const [activeGame, setActiveGame] = useState(null);
+
+  const [level, setLevel] = useState(() => {
+    const route = parseHashRoute();
+    if (route.level) return route.level;
+    const saved = safeGetItem('da_level');
+    return saved && VALID_LEVELS.has(saved) ? saved : 'B1';
+  });
+  const [activeGame, setActiveGame] = useState(() => parseHashRoute().view);
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [sprachkraft, setSprachkraft] = useState(loadSprachkraft);
+  const [mistakes, setMistakes] = useState(loadMistakes);
   const [showStats, setShowStats] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    const saved = safeGetItem('da_sound');
+    return saved === null ? true : saved === 'true';
+  });
+  const [speechSlow, setSpeechSlow] = useState(() => getSpeechRate() <= 0.8);
   const statsPopoverRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem('da_level', level);
+    safeSetItem('da_level', level);
   }, [level]);
+
+  useEffect(() => {
+    safeSetItem('da_sound', String(soundEnabled));
+    if (!soundEnabled) {
+      stopSpeech();
+    }
+  }, [soundEnabled]);
 
   useEffect(() => {
     saveSprachkraft(sprachkraft);
   }, [sprachkraft]);
 
   useEffect(() => {
+    saveMistakes(mistakes);
+  }, [mistakes]);
+
+  // Keep URL hash in sync with active view & level for Back/Forward navigation
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const desiredHash = buildHash(activeGame, level);
+    if (window.location.hash !== desiredHash) {
+      if (desiredHash) {
+        window.history.pushState(null, '', desiredHash);
+      } else if (window.location.hash) {
+        window.history.pushState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  }, [activeGame, level]);
+
+  useEffect(() => {
+    const onPopOrHash = () => {
+      stopSpeech();
+      const parsed = parseHashRoute();
+      setActiveGame(parsed.view);
+      if (parsed.level) {
+        setLevel(parsed.level);
+      }
+    };
+    window.addEventListener('hashchange', onPopOrHash);
+    window.addEventListener('popstate', onPopOrHash);
+    return () => {
+      window.removeEventListener('hashchange', onPopOrHash);
+      window.removeEventListener('popstate', onPopOrHash);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!showStats) return;
     const handleOutside = (e) => {
       if (statsPopoverRef.current && !statsPopoverRef.current.contains(e.target)) {
         setShowStats(false);
+        setConfirmReset(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [showStats]);
 
-  const handleRecordProgress = (event) => {
-    setSprachkraft((prev) => applyAttempt(prev, { ...event, level }));
-  };
+  const handleExitGame = useCallback(() => {
+    stopSpeech();
+    setActiveGame(null);
+  }, []);
+
+  const handleToggleSpeechRate = useCallback(() => {
+    setSpeechSlow((prev) => {
+      const nextSlow = !prev;
+      setSpeechRate(nextSlow ? 0.75 : 0.95);
+      return nextSlow;
+    });
+  }, []);
+
+  const handleRecordProgress = useCallback(
+    (event) => {
+      setSprachkraft((prev) =>
+        applyAttempt(prev, {
+          ...event,
+          level: event.level || level,
+          gameId: event.gameId || activeGame,
+        })
+      );
+    },
+    [level, activeGame]
+  );
+
+  const handleRecordRound = useCallback(
+    (summary) => {
+      setSprachkraft((prev) =>
+        recordGameRound(prev, {
+          ...summary,
+          level: summary?.level || level,
+          gameId: summary?.gameId || activeGame,
+        })
+      );
+    },
+    [level, activeGame]
+  );
+
+  const handleRecordMistake = useCallback(
+    (entry) => {
+      if (!entry) return;
+      setMistakes((prev) =>
+        addMistake(prev, {
+          ...entry,
+          level: entry.level || level,
+          gameId: entry.gameId || activeGame,
+        })
+      );
+    },
+    [level, activeGame]
+  );
+
+  const handleReviewMistake = useCallback((id, remembered) => {
+    setMistakes((prev) => reviewMistake(prev, id, remembered).list);
+  }, []);
+
+  const handleRemoveMistake = useCallback((id) => {
+    setMistakes((prev) => removeMistake(prev, id));
+  }, []);
+
+  const handleClearMistakes = useCallback((targetLevel) => {
+    setMistakes((prev) => clearMistakes(prev, targetLevel));
+  }, []);
 
   const handleResetProgress = () => {
-    localStorage.removeItem('da_xp');
-    setSprachkraft({
-      ...EMPTY_SPRACHKRAFT,
-      byLevel: {
-        B1: { correct: 0, attempts: 0 },
-        B2: { correct: 0, attempts: 0 },
-        C1: { correct: 0, attempts: 0 },
-      },
-    });
+    safeRemoveItem('da_xp');
+    setSprachkraft(createEmptySprachkraft());
+    setConfirmReset(false);
   };
 
   const skMeta = getSprachkraftMeta(sprachkraft);
+  const dailyMeta = skMeta.daily;
   const levelMeta = LEVELS[level];
   const currentGameMeta = GAMES.find((g) => g.id === activeGame);
+  const gameKey = `${activeGame}-${level}`;
+
+  const levelMistakeCount = mistakes.filter((m) => m.level === level).length;
+  const visibleGames =
+    categoryFilter === 'all' ? GAMES : GAMES.filter((g) => g.category === categoryFilter);
+
+  const activeTitle =
+    activeGame === 'mistakes'
+      ? t('mistakes.title')
+      : activeGame === 'mix'
+        ? t('mix.title')
+        : currentGameMeta
+          ? t(`games.${currentGameMeta.id}.title`)
+          : '';
+
+  const activeSubtitle =
+    activeGame === 'mistakes'
+      ? t('mistakes.subtitle')
+      : activeGame === 'mix'
+        ? t('mix.subtitle')
+        : currentGameMeta
+          ? t(`games.${currentGameMeta.id}.subtitle`)
+          : '';
 
   return (
-    <div style={{ minHeight: '100vh', padding: '20px 18px 48px' }}>
+    <div style={{ minHeight: '100vh', padding: '20px 16px 48px' }}>
       <div style={{ maxWidth: 1020, margin: '0 auto' }}>
         {/* Top Navigation */}
         <header
-          className="glass-panel"
+          className="glass-panel header-bar"
           style={{
             position: 'relative',
             zIndex: 100,
@@ -151,7 +296,7 @@ export default function App() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {activeGame ? (
-              <button className="btn-ghost" onClick={() => setActiveGame(null)}>
+              <button className="btn-ghost" onClick={handleExitGame}>
                 <ArrowLeft size={16} /> {t('nav.allGames')}
               </button>
             ) : (
@@ -200,7 +345,12 @@ export default function App() {
               return (
                 <button
                   key={lvl.id}
-                  onClick={() => setLevel(lvl.id)}
+                  onClick={() => {
+                    if (level !== lvl.id) {
+                      stopSpeech();
+                      setLevel(lvl.id);
+                    }
+                  }}
                   style={{
                     padding: '7px 16px',
                     borderRadius: 10,
@@ -219,12 +369,17 @@ export default function App() {
             })}
           </div>
 
-          {/* Sprachkraft + Language + Sound */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {/* Sprachkraft + Language + Speech Speed + Sound */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div ref={statsPopoverRef} style={{ position: 'relative' }}>
               <button
                 type="button"
-                onClick={() => setShowStats((s) => !s)}
+                onClick={() => {
+                  setShowStats((s) => {
+                    if (s) setConfirmReset(false);
+                    return !s;
+                  });
+                }}
                 title={t('nav.sprachkraftHint')}
                 style={{
                   display: 'inline-flex',
@@ -244,7 +399,7 @@ export default function App() {
                 <Zap size={15} />
                 <span className="mono">{sprachkraft.power}</span>
                 <span style={{ opacity: 0.45 }}>·</span>
-                <span className="mono" style={{ fontSize: '0.8rem', color: 'var(--text-primary)' }}>
+                <span className="mono" style={{ fontSize: '0.8rem', color: 'var(--text-main)' }}>
                   {skMeta.accuracy !== null ? `${skMeta.accuracy}%` : '—'}
                 </span>
                 <span
@@ -268,7 +423,8 @@ export default function App() {
                     position: 'absolute',
                     top: 'calc(100% + 10px)',
                     right: 0,
-                    width: 290,
+                    width: 300,
+                    maxWidth: 'calc(100vw - 32px)',
                     padding: 16,
                     zIndex: 120,
                     background: 'rgba(10, 15, 30, 0.96)',
@@ -276,7 +432,7 @@ export default function App() {
                     boxShadow: '0 18px 40px rgba(0, 0, 0, 0.45)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700 }}>
                         {t('nav.sprachkraftTitle')}
@@ -285,16 +441,59 @@ export default function App() {
                         {skMeta.rank.title[lang] || skMeta.rank.title.uk}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={handleResetProgress}
-                      title={t('nav.resetStats')}
-                      style={{ padding: '6px 8px', fontSize: '0.75rem' }}
-                    >
-                      <RotateCcw size={14} />
-                    </button>
+
+                    {!confirmReset ? (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => setConfirmReset(true)}
+                        title={t('nav.resetStats')}
+                        aria-label={t('nav.resetStats')}
+                        style={{ padding: '6px 8px', fontSize: '0.75rem' }}
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                    ) : (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={handleResetProgress}
+                          style={{
+                            padding: '4px 8px',
+                            fontSize: '0.74rem',
+                            borderColor: 'rgba(251, 113, 133, 0.6)',
+                            color: '#fda4af',
+                          }}
+                        >
+                          {t('nav.confirmResetYes')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => setConfirmReset(false)}
+                          style={{ padding: '4px 8px', fontSize: '0.74rem' }}
+                        >
+                          {t('nav.confirmResetNo')}
+                        </button>
+                      </div>
+                    )}
                   </div>
+
+                  {confirmReset && (
+                    <div
+                      style={{
+                        fontSize: '0.76rem',
+                        color: '#fda4af',
+                        marginBottom: 10,
+                        padding: '6px 9px',
+                        borderRadius: 8,
+                        background: 'rgba(251, 113, 133, 0.1)',
+                      }}
+                    >
+                      {t('nav.confirmReset')}
+                    </div>
+                  )}
 
                   {/* Progress to next rank */}
                   <div style={{ marginBottom: 14 }}>
@@ -327,8 +526,8 @@ export default function App() {
                       </div>
                     </div>
                     <div style={{ padding: '8px 10px', borderRadius: 10, background: 'rgba(15, 23, 42, 0.65)', border: '1px solid var(--border-subtle)' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: 2 }}>{t('nav.statCombo')}</div>
-                      <div className="mono" style={{ fontWeight: 800, color: '#fb923c', fontSize: '0.95rem' }}>{sprachkraft.bestCombo}x</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: 2 }}>{t('nav.statStreak')}</div>
+                      <div className="mono" style={{ fontWeight: 800, color: '#fb923c', fontSize: '0.95rem' }}>{dailyMeta.streak}d</div>
                     </div>
                   </div>
 
@@ -365,7 +564,7 @@ export default function App() {
                                 }}
                               />
                             </div>
-                            <span className="mono" style={{ minWidth: 68, textAlign: 'right', fontSize: '0.74rem', color: pct !== null ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                            <span className="mono" style={{ minWidth: 68, textAlign: 'right', fontSize: '0.74rem', color: pct !== null ? 'var(--text-main)' : 'var(--text-muted)' }}>
                               {pct !== null ? `${pct}% (${lvlStats.correct}/${lvlStats.attempts})` : '—'}
                             </span>
                           </div>
@@ -376,6 +575,7 @@ export default function App() {
                 </div>
               )}
             </div>
+
             <div
               role="group"
               aria-label={t('nav.langSwitch')}
@@ -413,10 +613,29 @@ export default function App() {
                 );
               })}
             </div>
+
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={handleToggleSpeechRate}
+              title={t('nav.speedToggle')}
+              aria-label={t('nav.speedToggle')}
+              style={{
+                padding: '7px 9px',
+                fontSize: '0.76rem',
+                borderColor: speechSlow ? 'rgba(251, 191, 36, 0.5)' : undefined,
+                color: speechSlow ? '#fbbf24' : 'var(--text-muted)',
+              }}
+            >
+              <Gauge size={14} />
+              <span className="mono">{speechSlow ? t('nav.speedSlow') : t('nav.speedNormal')}</span>
+            </button>
+
             <button
               className="btn-ghost"
               onClick={() => setSoundEnabled((s) => !s)}
               title={soundEnabled ? t('nav.mute') : t('nav.unmute')}
+              aria-label={soundEnabled ? t('nav.mute') : t('nav.unmute')}
               style={{ padding: '8px 10px' }}
             >
               {soundEnabled ? <Volume2 size={17} color="#38bdf8" /> : <VolumeX size={17} color="#94a3b8" />}
@@ -424,52 +643,212 @@ export default function App() {
           </div>
         </header>
 
-        {/* Home Menu vs Active Game */}
+        {/* Home Menu vs Active View */}
         {!activeGame ? (
           <main className="animate-pop">
-            {/* Level Hero Banner */}
+            {/* Level Hero + Daily Progress + Quick Modes */}
             <div
               className="glass-panel"
               style={{
-                padding: '26px 28px',
-                marginBottom: 24,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 16,
+                padding: '24px 26px',
+                marginBottom: 20,
                 borderColor: `${levelMeta.accent}44`,
               }}
             >
-              <div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: levelMeta.accent, fontWeight: 700, fontSize: '0.85rem', marginBottom: 6 }}>
-                  <Sparkles size={15} /> {t('home.levelLabel', { level: levelMeta.label, title: levelMeta.title })}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 18,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: levelMeta.accent, fontWeight: 700, fontSize: '0.85rem', marginBottom: 6 }}>
+                    <Sparkles size={15} /> {t('home.levelLabel', { level: levelMeta.label, title: levelMeta.title })}
+                  </div>
+                  <h1 style={{ margin: '0 0 6px', fontSize: '1.72rem', letterSpacing: '-0.02em' }}>
+                    {t('home.chooseGame')}
+                  </h1>
+                  <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.94rem' }}>
+                    {pick(levelMeta, 'subtitle')}
+                  </p>
                 </div>
-                <h1 style={{ margin: '0 0 6px', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
-                  {t('home.chooseGame')}
-                </h1>
-                <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.96rem' }}>
-                  {pick(levelMeta, 'subtitle')}
-                </p>
+
+                {/* Quick Action Buttons: Daily Mix & Mistake Bank */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setActiveGame('mix')}
+                    style={{ padding: '11px 18px' }}
+                  >
+                    <Shuffle size={16} />
+                    <span>{t('home.dailyMixBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setActiveGame('mistakes')}
+                    style={{
+                      padding: '10px 15px',
+                      borderColor: levelMistakeCount > 0 ? 'rgba(251, 113, 133, 0.5)' : 'var(--border-subtle)',
+                      background: levelMistakeCount > 0 ? 'rgba(251, 113, 133, 0.11)' : undefined,
+                      color: levelMistakeCount > 0 ? '#fda4af' : 'var(--text-muted)',
+                    }}
+                  >
+                    <BookOpenCheck size={16} />
+                    <span>{t('home.mistakesBtn')}</span>
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        padding: '2px 7px',
+                        borderRadius: 8,
+                        background: levelMistakeCount > 0 ? 'rgba(251, 113, 133, 0.22)' : 'rgba(255,255,255,0.06)',
+                        color: levelMistakeCount > 0 ? '#fecdd3' : 'var(--text-muted)',
+                      }}
+                    >
+                      {levelMistakeCount}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Daily Goal & Streak Strip */}
+              <div
+                style={{
+                  marginTop: 18,
+                  paddingTop: 14,
+                  borderTop: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 14,
+                }}
+              >
+                <div style={{ flex: '1 1 260px', minWidth: 200 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: 6 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: dailyMeta.goalReached ? '#34d399' : 'var(--text-main)' }}>
+                      {dailyMeta.goalReached && <CheckCircle2 size={14} color="#34d399" />}
+                      {dailyMeta.goalReached
+                        ? t('home.dailyDone')
+                        : t('home.dailyGoal', { done: dailyMeta.todayCorrect, goal: dailyMeta.goal })}
+                    </span>
+                    <span className="mono" style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>
+                      {dailyMeta.goalPct}%
+                    </span>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 99, background: 'rgba(148, 163, 184, 0.16)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        width: `${dailyMeta.goalPct}%`,
+                        height: '100%',
+                        borderRadius: 99,
+                        background: dailyMeta.goalReached
+                          ? 'linear-gradient(90deg, #34d399, #2dd4bf)'
+                          : `linear-gradient(90deg, ${levelMeta.accent}, #38bdf8)`,
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 12px',
+                    borderRadius: 12,
+                    background: dailyMeta.streak > 0 ? 'rgba(251, 146, 60, 0.14)' : 'rgba(255,255,255,0.04)',
+                    border: `1px solid ${dailyMeta.streak > 0 ? 'rgba(251, 146, 60, 0.38)' : 'var(--border-subtle)'}`,
+                    color: dailyMeta.streak > 0 ? '#fdba74' : 'var(--text-muted)',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  <Flame size={15} color={dailyMeta.streak > 0 ? '#fb923c' : '#64748b'} />
+                  <span>{t('home.streakDays', { count: dailyMeta.streak })}</span>
+                </div>
               </div>
             </div>
 
-            {/* 4 Game Cards */}
+            {/* Category Filter Bar */}
+            <div
+              role="tablist"
+              aria-label={t('home.chooseGame')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                marginBottom: 18,
+              }}
+            >
+              {CATEGORIES.map((cat) => {
+                const count =
+                  cat.id === 'all' ? GAMES.length : GAMES.filter((g) => g.category === cat.id).length;
+                const active = categoryFilter === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCategoryFilter(cat.id)}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: 12,
+                      border: `1px solid ${active ? `${levelMeta.accent}88` : 'var(--border-subtle)'}`,
+                      background: active ? `${levelMeta.accent}22` : 'rgba(20, 28, 52, 0.55)',
+                      color: active ? '#f8fafc' : 'var(--text-muted)',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      transition: 'all 0.16s ease',
+                    }}
+                  >
+                    <span>{t(cat.labelKey)}</span>
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: '0.72rem',
+                        opacity: active ? 0.95 : 0.65,
+                      }}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 10 Game Cards */}
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
                 gap: 18,
               }}
             >
-              {GAMES.map((game) => {
+              {visibleGames.map((game) => {
                 const Icon = game.icon;
+                const gStats = getGameStats(sprachkraft, game.id, level);
                 return (
                   <button
                     key={game.id}
                     onClick={() => setActiveGame(game.id)}
-                    className="glass-panel"
+                    className="glass-panel game-card"
                     style={{
+                      '--card-accent': game.color,
                       textAlign: 'left',
                       padding: 24,
                       cursor: 'pointer',
@@ -478,21 +857,10 @@ export default function App() {
                       flexDirection: 'column',
                       justifyContent: 'space-between',
                       gap: 16,
-                      transition: 'transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.transform = 'translateY(-4px)';
-                      e.currentTarget.style.borderColor = game.color;
-                      e.currentTarget.style.boxShadow = `0 20px 40px -15px ${game.color}40`;
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.transform = 'translateY(0)';
-                      e.currentTarget.style.borderColor = 'var(--border-subtle)';
-                      e.currentTarget.style.boxShadow = '0 20px 45px -15px rgba(0, 0, 0, 0.55)';
                     }}
                   >
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
                         <div
                           style={{
                             width: 46,
@@ -504,6 +872,7 @@ export default function App() {
                             alignItems: 'center',
                             justifyContent: 'center',
                             color: game.color,
+                            flexShrink: 0,
                           }}
                         >
                           <Icon size={23} />
@@ -535,15 +904,54 @@ export default function App() {
 
                     <div
                       style={{
-                        display: 'inline-flex',
+                        display: 'flex',
                         alignItems: 'center',
-                        gap: 6,
-                        fontSize: '0.88rem',
-                        fontWeight: 700,
-                        color: game.color,
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
                       }}
                     >
-                      {t('home.playOn', { level })}
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: '0.88rem',
+                          fontWeight: 700,
+                          color: game.color,
+                        }}
+                      >
+                        {t('home.playOn', { level })}
+                      </span>
+
+                      {gStats && (
+                        <span
+                          className="mono"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            fontSize: '0.74rem',
+                            padding: '3px 8px',
+                            borderRadius: 8,
+                            background: 'rgba(255,255,255,0.05)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          {gStats.accuracy !== null && (
+                            <span style={{ color: '#34d399', fontWeight: 700 }}>{gStats.accuracy}%</span>
+                          )}
+                          {gStats.bestScore > 0 && (
+                            <>
+                              {gStats.accuracy !== null && <span style={{ opacity: 0.4 }}>·</span>}
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fbbf24', fontWeight: 700 }}>
+                                <Trophy size={11} /> {gStats.bestScore}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -554,38 +962,146 @@ export default function App() {
           <main className="animate-pop">
             <div style={{ textAlign: 'center', marginBottom: 18 }}>
               <h2 style={{ margin: '0 0 4px', fontSize: '1.5rem', fontWeight: 800 }}>
-                {currentGameMeta ? t(`games.${currentGameMeta.id}.title`) : ''}{' '}
+                {activeTitle}{' '}
                 <span style={{ color: levelMeta.accent }}>· {level}</span>
               </h2>
               <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                {currentGameMeta ? t(`games.${currentGameMeta.id}.subtitle`) : ''}
+                {activeSubtitle}
               </p>
             </div>
 
-            {activeGame === 'swipe' && (
-              <SwipeDuel level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'runner' && (
-              <LanguageRunner level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'snake' && (
-              <WordSnake level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'artikel' && (
-              <ArtikelStorm level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'chirurg' && (
-              <SatzChirurg level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'prefix' && (
-              <PrefixLab level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'duel' && (
-              <ContextDuel level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
-            {activeGame === 'matrix' && (
-              <PairMatrix level={level} soundEnabled={soundEnabled} onProgress={handleRecordProgress} />
-            )}
+            <Suspense
+              fallback={
+                <div className="glass-panel" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  ...
+                </div>
+              }
+            >
+              {activeGame === 'mistakes' && (
+                <MistakeTrainer
+                  key={gameKey}
+                  level={level}
+                  mistakes={mistakes}
+                  soundEnabled={soundEnabled}
+                  onReview={handleReviewMistake}
+                  onRemove={handleRemoveMistake}
+                  onClearScope={handleClearMistakes}
+                  onProgress={handleRecordProgress}
+                  onBack={handleExitGame}
+                />
+              )}
+              {activeGame === 'mix' && (
+                <DailyMix
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                  onBack={handleExitGame}
+                />
+              )}
+              {activeGame === 'swipe' && (
+                <SwipeDuel
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'turm' && (
+                <NeonTurm
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'snake' && (
+                <WordSnake
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'artikel' && (
+                <ArtikelStorm
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'chirurg' && (
+                <SatzChirurg
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'prefix' && (
+                <PrefixLab
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'duel' && (
+                <ContextDuel
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'matrix' && (
+                <PairMatrix
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'kasus' && (
+                <KasusSprint
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'grid' && (
+                <WortGrid
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+            </Suspense>
           </main>
         )}
       </div>

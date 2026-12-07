@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { TRANSLATIONS } from './translations';
-
-const LanguageContext = createContext(null);
+import { LanguageContext } from './useLanguage';
+import { safeGetItem, safeSetItem } from '../utils/storage';
 
 function getByPath(obj, path) {
   return path.split('.').reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
@@ -9,12 +9,12 @@ function getByPath(obj, path) {
 
 export function LanguageProvider({ children }) {
   const [lang, setLang] = useState(() => {
-    const saved = localStorage.getItem('da_lang');
+    const saved = safeGetItem('da_lang');
     return saved === 'de' || saved === 'uk' ? saved : 'uk';
   });
 
   useEffect(() => {
-    localStorage.setItem('da_lang', lang);
+    safeSetItem('da_lang', lang);
     document.documentElement.lang = lang;
     document.title = TRANSLATIONS[lang].meta.title;
   }, [lang]);
@@ -45,12 +45,4 @@ export function LanguageProvider({ children }) {
       {children}
     </LanguageContext.Provider>
   );
-}
-
-export function useLanguage() {
-  const ctx = useContext(LanguageContext);
-  if (!ctx) {
-    throw new Error('useLanguage must be used within a LanguageProvider');
-  }
-  return ctx;
 }
