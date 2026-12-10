@@ -11,12 +11,11 @@ import { RUNNER_ITEMS } from '../src/data/turm.js';
 import { SNAKE_CHALLENGES } from '../src/data/snake.js';
 import { SURGEON_CASES } from '../src/data/chirurg.js';
 import { SWIPE_CARDS } from '../src/data/swipe.js';
-import { WORT_GRID_PUZZLES } from '../src/data/wortGrid.js';
 import { TRANSLATIONS } from '../src/i18n/translations.js';
 
 const LEVEL_IDS = ['B1', 'B2', 'C1'];
 
-describe('Цілісність даних усіх 10 ігор', () => {
+describe('Цілісність даних усіх 9 ігор', () => {
   it('LEVELS містить B1, B2 та C1 із двома мовами', () => {
     for (const lvl of LEVEL_IDS) {
       assert.ok(LEVELS[lvl], `Missing level ${lvl}`);
@@ -143,25 +142,6 @@ describe('Цілісність даних усіх 10 ігор', () => {
       for (const item of snake) {
         assert.ok(!item.distractors.includes(item.answer));
         assert.ok(item.promptDe);
-      }
-    }
-  });
-
-  it('WORT_GRID_PUZZLES: мінімум 6 сіток на рівень, по 4 групи і 16 унікальних слів у кожній', () => {
-    for (const lvl of LEVEL_IDS) {
-      const puzzles = WORT_GRID_PUZZLES[lvl];
-      assert.ok(puzzles.length >= 6, `${lvl} expected >=6 grid puzzles`);
-      const puzzleIds = new Set();
-      for (const p of puzzles) {
-        assert.ok(!puzzleIds.has(p.id), `Duplicate puzzle id ${p.id}`);
-        puzzleIds.add(p.id);
-        assert.equal(p.groups.length, 4, `Puzzle ${p.id} must have 4 groups`);
-        const words = p.groups.flatMap((g) => g.words);
-        assert.equal(words.length, 16, `Puzzle ${p.id} must have 16 words`);
-        assert.equal(new Set(words).size, 16, `Puzzle ${p.id} has duplicate words`);
-        for (const g of p.groups) {
-          assert.ok(g.titleDe && g.noteDe, `Missing DE fields in group ${g.id}`);
-        }
       }
     }
   });

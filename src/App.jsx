@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Trophy,
   Scale,
-  LayoutGrid,
   BookOpenCheck,
   Shuffle,
   Gauge,
@@ -56,7 +55,6 @@ const SwipeDuel = lazy(() => import('./components/games/SwipeDuel'));
 const NeonTurm = lazy(() => import('./components/games/NeonTurm'));
 const WordSnake = lazy(() => import('./components/games/WordSnake'));
 const KasusSprint = lazy(() => import('./components/games/KasusSprint'));
-const WortGrid = lazy(() => import('./components/games/WortGrid'));
 const MistakeTrainer = lazy(() => import('./components/MistakeTrainer'));
 const DailyMix = lazy(() => import('./components/DailyMix'));
 
@@ -70,7 +68,6 @@ const GAMES = [
   { id: 'duel', category: 'grammar', icon: Zap, color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.14)' },
   { id: 'matrix', category: 'vocab', icon: Layers, color: '#34d399', bg: 'rgba(52, 211, 153, 0.14)' },
   { id: 'kasus', category: 'grammar', icon: Scale, color: '#818cf8', bg: 'rgba(129, 140, 248, 0.15)' },
-  { id: 'grid', category: 'vocab', icon: LayoutGrid, color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.14)' },
 ];
 
 const VALID_VIEWS = new Set([...GAMES.map((g) => g.id), 'mistakes', 'mix']);
@@ -1182,16 +1179,6 @@ export default function App() {
               )}
               {activeGame === 'kasus' && (
                 <KasusSprint
-                  key={gameKey}
-                  level={level}
-                  soundEnabled={soundEnabled}
-                  onProgress={handleRecordProgress}
-                  onRoundComplete={handleRecordRound}
-                  onMistake={handleRecordMistake}
-                />
-              )}
-              {activeGame === 'grid' && (
-                <WortGrid
                   key={gameKey}
                   level={level}
                   soundEnabled={soundEnabled}
