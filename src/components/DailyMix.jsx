@@ -9,48 +9,95 @@ import {
   Zap,
   Target,
   Flame,
+  ArrowLeftRight,
+  ChevronsUp,
 } from 'lucide-react';
 import { ARTIKEL_WORDS } from '../data/artikel';
 import { CONTEXT_QUESTIONS } from '../data/context';
 import { SWIPE_CARDS } from '../data/swipe';
+import { STIL_SWITCH_ITEMS } from '../data/stil';
+import { RUNNER_ITEMS } from '../data/turm';
 import { shuffle } from '../utils/shuffle';
 import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../utils/sound';
 import { useLanguage } from '../i18n/useLanguage';
 
 const STAGE_SIZE = 3;
+const STAGE_TYPES = ['artikel', 'context', 'swipe', 'stil', 'turm'];
+
+const STAGE_META = {
+  artikel: { labelKey: 'mix.stageArtikel', icon: Target, color: '#38bdf8' },
+  context: { labelKey: 'mix.stageContext', icon: Zap, color: '#fbbf24' },
+  swipe: { labelKey: 'mix.stageSwipe', icon: Flame, color: '#fb923c' },
+  stil: { labelKey: 'mix.stageStil', icon: ArrowLeftRight, color: '#e879f9' },
+  turm: { labelKey: 'mix.stageTurm', icon: ChevronsUp, color: '#2dd4bf' },
+};
 
 function buildDailyMixDeck(level) {
-  const artikelPool = shuffle(ARTIKEL_WORDS[level] || ARTIKEL_WORDS.B1).slice(0, STAGE_SIZE);
-  const contextPool = shuffle(CONTEXT_QUESTIONS[level] || CONTEXT_QUESTIONS.B1).slice(0, STAGE_SIZE);
-  const swipePool = shuffle(SWIPE_CARDS[level] || SWIPE_CARDS.B1).slice(0, STAGE_SIZE);
+  const chosenStages = shuffle(STAGE_TYPES).slice(0, 3);
+  const deck = [];
 
-  return [
-    ...artikelPool.map((w, i) => ({
-      id: `mix-art-${level}-${w.word}-${i}`,
-      type: 'artikel',
-      gameId: 'artikel',
-      data: w,
-    })),
-    ...contextPool.map((q, i) => ({
-      id: `mix-ctx-${level}-${i}-${q.answer}`,
-      type: 'context',
-      gameId: 'duel',
-      data: { ...q, shuffledOptions: shuffle(q.options) },
-    })),
-    ...swipePool.map((c, i) => ({
-      id: `mix-swp-${level}-${i}-${c.text.slice(0, 14)}`,
-      type: 'swipe',
-      gameId: 'swipe',
-      data: c,
-    })),
-  ];
+  for (const stage of chosenStages) {
+    if (stage === 'artikel') {
+      const pool = shuffle(ARTIKEL_WORDS[level] || ARTIKEL_WORDS.B1).slice(0, STAGE_SIZE);
+      pool.forEach((w, i) => {
+        deck.push({
+          id: `mix-art-${level}-${w.word}-${i}`,
+          type: 'artikel',
+          gameId: 'artikel',
+          data: w,
+        });
+      });
+    } else if (stage === 'context') {
+      const pool = shuffle(CONTEXT_QUESTIONS[level] || CONTEXT_QUESTIONS.B1).slice(0, STAGE_SIZE);
+      pool.forEach((q, i) => {
+        deck.push({
+          id: `mix-ctx-${level}-${i}-${q.answer}`,
+          type: 'context',
+          gameId: 'duel',
+          data: { ...q, shuffledOptions: shuffle(q.options) },
+        });
+      });
+    } else if (stage === 'swipe') {
+      const pool = shuffle(SWIPE_CARDS[level] || SWIPE_CARDS.B1).slice(0, STAGE_SIZE);
+      pool.forEach((c, i) => {
+        deck.push({
+          id: `mix-swp-${level}-${i}-${c.text.slice(0, 14)}`,
+          type: 'swipe',
+          gameId: 'swipe',
+          data: c,
+        });
+      });
+    } else if (stage === 'stil') {
+      const pool = shuffle(STIL_SWITCH_ITEMS[level] || STIL_SWITCH_ITEMS.B1).slice(0, STAGE_SIZE);
+      pool.forEach((s, i) => {
+        deck.push({
+          id: `mix-stl-${level}-${i}-${s.id}`,
+          type: 'stil',
+          gameId: 'stil',
+          data: { ...s, shuffledOptions: shuffle(s.options) },
+        });
+      });
+    } else if (stage === 'turm') {
+      const pool = shuffle(RUNNER_ITEMS[level] || RUNNER_ITEMS.B1).slice(0, STAGE_SIZE);
+      pool.forEach((r, i) => {
+        deck.push({
+          id: `mix-trm-${level}-${i}-${r.target}`,
+          type: 'turm',
+          gameId: 'turm',
+          data: { ...r, shuffledOptions: shuffle([r.target, ...r.decoys.slice(0, 2)]) },
+        });
+      });
+    }
+  }
+
+  return deck;
 }
 
 export default function DailyMix({ level, soundEnabled, onProgress, onRoundComplete, onMistake, onBack }) {
   const { lang, t, pick } = useLanguage();
   const [deck, setDeck] = useState(() => buildDailyMixDeck(level));
   const [idx, setIdx] = useState(0);
-  const [answered, setAnswered] = useState(null); // { isCorrect, chosen }
+  const [answered, setAnswered] = useState(null);
   const [score, setScore] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [streak, setStreak] = useState(0);
@@ -94,7 +141,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
             prompt: `${w.word} (${w.ua})`,
             promptDe: `${w.word} (${w.uaDe || w.plural})`,
             answer: `${w.article} ${w.word}`,
-            speakText: `${w.article} ${w.word}`,
+            speakText,
             rule: w.rule,
             ruleDe: w.ruleDe,
           };
@@ -132,6 +179,40 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
             speakText,
             rule: c.note,
             ruleDe: c.noteDe,
+          };
+        }
+      } else if (current.type === 'stil') {
+        const s = current.data;
+        isCorrect = chosen === s.answer;
+        speakText = s.answer;
+        if (!isCorrect) {
+          mistakePayload = {
+            id: `stil:${level}:${s.id}`,
+            gameId: 'stil',
+            level,
+            prompt: `${s.source} → [${s.toTag}]`,
+            promptDe: `${s.source} → [${s.toTagDe || s.toTag}]`,
+            answer: s.answer,
+            speakText: s.answer,
+            rule: s.explain,
+            ruleDe: s.explainDe || s.explain,
+          };
+        }
+      } else if (current.type === 'turm') {
+        const r = current.data;
+        isCorrect = chosen === r.target;
+        speakText = r.target;
+        if (!isCorrect) {
+          mistakePayload = {
+            id: `turm:${level}:${r.target}`,
+            gameId: 'turm',
+            level,
+            prompt: r.ua,
+            promptDe: r.uaDe || r.ua,
+            answer: r.target,
+            speakText: r.target,
+            rule: r.tip,
+            ruleDe: r.tipDe || r.tip,
           };
         }
       }
@@ -185,9 +266,15 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           if (e.key === '1') handleAnswer('der');
           else if (e.key === '2') handleAnswer('die');
           else if (e.key === '3') handleAnswer('das');
-        } else if (current.type === 'context') {
+        } else if (current.type === 'context' || current.type === 'stil') {
           const num = Number(e.key);
           if (num >= 1 && num <= 4) {
+            const opt = current.data.shuffledOptions[num - 1];
+            if (opt) handleAnswer(opt);
+          }
+        } else if (current.type === 'turm') {
+          const num = Number(e.key);
+          if (num >= 1 && num <= 3) {
             const opt = current.data.shuffledOptions[num - 1];
             if (opt) handleAnswer(opt);
           }
@@ -251,14 +338,21 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
     );
   }
 
-  const stageIndex = Math.floor(idx / STAGE_SIZE);
-  const stageBadges = [
-    { key: 'artikel', label: t('mix.stage1'), icon: Target, color: '#38bdf8' },
-    { key: 'context', label: t('mix.stage2'), icon: Zap, color: '#fbbf24' },
-    { key: 'swipe', label: t('mix.stage3'), icon: Flame, color: '#fb923c' },
-  ];
-  const activeStage = stageBadges[stageIndex] || stageBadges[0];
+  const stageNum = Math.floor(idx / STAGE_SIZE) + 1;
+  const activeStage = STAGE_META[current?.type] || STAGE_META.artikel;
   const StageIcon = activeStage.icon;
+
+  const feedbackRule = current
+    ? current.type === 'artikel'
+      ? pick(current.data, 'rule')
+      : current.type === 'context'
+        ? pick(current.data, 'explanation')
+        : current.type === 'swipe'
+          ? pick(current.data, 'note')
+          : current.type === 'stil'
+            ? pick(current.data, 'explain')
+            : pick(current.data, 'tip')
+    : '';
 
   return (
     <div style={{ maxWidth: 680, margin: '0 auto' }}>
@@ -290,7 +384,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
               color: activeStage.color,
             }}
           >
-            <StageIcon size={13} /> {activeStage.label}
+            <StageIcon size={13} /> {t('mix.stagePrefix', { n: stageNum })} · {t(activeStage.labelKey)}
           </span>
           <span className="mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
             {idx + 1} / {deck.length}
@@ -310,7 +404,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           style={{
             width: `${((idx + (answered ? 1 : 0)) / deck.length) * 100}%`,
             height: '100%',
-            background: 'linear-gradient(90deg, #38bdf8, #c084fc, #fbbf24)',
+            background: 'linear-gradient(90deg, #38bdf8, #e879f9, #fbbf24)',
             transition: 'width 0.25s ease',
           }}
         />
@@ -510,6 +604,113 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
             </div>
           )}
 
+          {current.type === 'stil' && (
+            <div>
+              <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: '#f9a8d4', marginBottom: 8, textAlign: 'center', fontWeight: 700 }}>
+                {t('mix.promptStil')} · {pick(current.data, 'fromTag')} → {pick(current.data, 'toTag')}
+              </div>
+              <div style={{ fontSize: '1.15rem', fontWeight: 700, lineHeight: 1.45, textAlign: 'center', marginBottom: 18, color: '#f8fafc' }}>
+                „{current.data.source}“
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                {current.data.shuffledOptions.map((opt, i) => {
+                  const isCorrectOpt = opt === current.data.answer;
+                  const isChosen = answered?.chosen === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={Boolean(answered)}
+                      onClick={() => handleAnswer(opt)}
+                      style={{
+                        padding: '12px 15px',
+                        borderRadius: 13,
+                        fontWeight: 600,
+                        fontSize: '0.94rem',
+                        textAlign: 'left',
+                        cursor: answered ? 'default' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        border: `1.5px solid ${
+                          answered
+                            ? isCorrectOpt
+                              ? '#34d399'
+                              : isChosen
+                                ? '#fb7185'
+                                : 'rgba(255,255,255,0.08)'
+                            : 'rgba(255,255,255,0.14)'
+                        }`,
+                        background: answered
+                          ? isCorrectOpt
+                            ? 'rgba(52,211,153,0.16)'
+                            : isChosen
+                              ? 'rgba(251,113,133,0.16)'
+                              : 'rgba(255,255,255,0.03)'
+                          : 'rgba(255,255,255,0.05)',
+                        color: '#f8fafc',
+                      }}
+                    >
+                      <span className="mono" style={{ fontSize: '0.72rem', opacity: 0.6 }}>{i + 1}</span>
+                      <span>{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {current.type === 'turm' && (
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: '#5eead4', marginBottom: 8, fontWeight: 700 }}>
+                {t('mix.promptTurm')}
+              </div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: 18 }}>
+                {pick(current.data, 'ua')}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                {current.data.shuffledOptions.map((opt, i) => {
+                  const isCorrectOpt = opt === current.data.target;
+                  const isChosen = answered?.chosen === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={Boolean(answered)}
+                      onClick={() => handleAnswer(opt)}
+                      style={{
+                        padding: '14px 12px',
+                        borderRadius: 14,
+                        fontWeight: 700,
+                        fontSize: '0.96rem',
+                        cursor: answered ? 'default' : 'pointer',
+                        border: `1.5px solid ${
+                          answered
+                            ? isCorrectOpt
+                              ? '#34d399'
+                              : isChosen
+                                ? '#fb7185'
+                                : 'rgba(255,255,255,0.08)'
+                            : 'rgba(45, 212, 191, 0.4)'
+                        }`,
+                        background: answered
+                          ? isCorrectOpt
+                            ? 'rgba(52,211,153,0.18)'
+                            : isChosen
+                              ? 'rgba(251,113,133,0.18)'
+                              : 'rgba(255,255,255,0.03)'
+                          : 'rgba(45, 212, 191, 0.12)',
+                        color: '#f8fafc',
+                      }}
+                    >
+                      {opt} <span className="mono" style={{ fontSize: '0.72rem', opacity: 0.6 }}>({i + 1})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Feedback */}
           {answered && (
             <div
@@ -551,11 +752,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
               )}
 
               <div style={{ fontSize: '0.86rem', color: '#cbd5e1', lineHeight: 1.5, marginBottom: 12 }}>
-                {current.type === 'artikel'
-                  ? pick(current.data, 'rule')
-                  : current.type === 'context'
-                    ? pick(current.data, 'explanation')
-                    : pick(current.data, 'note')}
+                {feedbackRule}
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

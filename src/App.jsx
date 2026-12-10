@@ -21,6 +21,11 @@ import {
   CheckCircle2,
   User,
   Cloud,
+  TrainFront,
+  FlaskConical,
+  ArrowLeftRight,
+  Dices,
+  Star,
 } from 'lucide-react';
 import { LEVELS } from './data/levels';
 import { useLanguage } from './i18n/useLanguage';
@@ -55,6 +60,9 @@ const SwipeDuel = lazy(() => import('./components/games/SwipeDuel'));
 const NeonTurm = lazy(() => import('./components/games/NeonTurm'));
 const WordSnake = lazy(() => import('./components/games/WordSnake'));
 const KasusSprint = lazy(() => import('./components/games/KasusSprint'));
+const SatzExpress = lazy(() => import('./components/games/SatzExpress'));
+const WortAlchemie = lazy(() => import('./components/games/WortAlchemie'));
+const StilSwitch = lazy(() => import('./components/games/StilSwitch'));
 const MistakeTrainer = lazy(() => import('./components/MistakeTrainer'));
 const DailyMix = lazy(() => import('./components/DailyMix'));
 
@@ -68,6 +76,9 @@ const GAMES = [
   { id: 'duel', category: 'grammar', icon: Zap, color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.14)' },
   { id: 'matrix', category: 'vocab', icon: Layers, color: '#34d399', bg: 'rgba(52, 211, 153, 0.14)' },
   { id: 'kasus', category: 'grammar', icon: Scale, color: '#818cf8', bg: 'rgba(129, 140, 248, 0.15)' },
+  { id: 'satz', category: 'grammar', icon: TrainFront, color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.14)' },
+  { id: 'alchemie', category: 'vocab', icon: FlaskConical, color: '#c084fc', bg: 'rgba(192, 132, 252, 0.14)' },
+  { id: 'stil', category: 'vocab', icon: ArrowLeftRight, color: '#e879f9', bg: 'rgba(232, 121, 249, 0.14)' },
 ];
 
 const VALID_VIEWS = new Set([...GAMES.map((g) => g.id), 'mistakes', 'mix']);
@@ -106,6 +117,15 @@ export default function App() {
   });
   const [activeGame, setActiveGame] = useState(() => parseHashRoute().view);
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [favorites, setFavorites] = useState(() => {
+    try {
+      const raw = safeGetItem('da_favorites');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [sprachkraft, setSprachkraft] = useState(loadSprachkraft);
   const [mistakes, setMistakes] = useState(loadMistakes);
   const [showStats, setShowStats] = useState(false);
@@ -334,9 +354,28 @@ export default function App() {
   const currentGameMeta = GAMES.find((g) => g.id === activeGame);
   const gameKey = `${activeGame}-${level}`;
 
+  const toggleFavorite = useCallback((gameId) => {
+    setFavorites((prev) => {
+      const next = prev.includes(gameId) ? prev.filter((id) => id !== gameId) : [...prev, gameId];
+      safeSetItem('da_favorites', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const levelMistakeCount = mistakes.filter((m) => m.level === level).length;
-  const visibleGames =
+  const filteredGames =
     categoryFilter === 'all' ? GAMES : GAMES.filter((g) => g.category === categoryFilter);
+  const visibleGames = [...filteredGames].sort((a, b) => {
+    const aFav = favorites.includes(a.id) ? 0 : 1;
+    const bFav = favorites.includes(b.id) ? 0 : 1;
+    return aFav - bFav;
+  });
+
+  const handleRandomGame = useCallback(() => {
+    const pool = visibleGames.length > 0 ? visibleGames : GAMES;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    if (chosen) setActiveGame(chosen.id);
+  }, [visibleGames]);
 
   const activeTitle =
     activeGame === 'mistakes'
@@ -731,10 +770,10 @@ export default function App() {
                 borderColor: user ? 'rgba(52, 211, 153, 0.45)' : undefined,
                 color: user ? '#34d399' : '#f8fafc',
               }}
-              title={user ? user.email : 'Увійти для збереження прогресу'}
+              title={user ? user.email : t('nav.loginHint')}
             >
               {user ? <Cloud size={15} /> : <User size={15} />}
-              <span>{user ? (user.email?.split('@')[0] || 'Профіль') : 'Увійти'}</span>
+              <span>{user ? (user.email?.split('@')[0] || t('nav.profile')) : t('nav.login')}</span>
             </button>
           </div>
         </header>
@@ -782,6 +821,21 @@ export default function App() {
                   >
                     <Shuffle size={16} />
                     <span>{t('home.dailyMixBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={handleRandomGame}
+                    style={{
+                      padding: '10px 15px',
+                      borderColor: 'rgba(168, 85, 247, 0.45)',
+                      background: 'rgba(168, 85, 247, 0.12)',
+                      color: '#e9d5ff',
+                    }}
+                  >
+                    <Dices size={16} />
+                    <span>{t('home.randomGameBtn')}</span>
                   </button>
 
                   <button
@@ -927,7 +981,7 @@ export default function App() {
               })}
             </div>
 
-            {/* 10 Game Cards */}
+            {/* 12 Game Cards */}
             <div
               style={{
                 display: 'grid',
@@ -938,118 +992,148 @@ export default function App() {
               {visibleGames.map((game) => {
                 const Icon = game.icon;
                 const gStats = getGameStats(sprachkraft, game.id, level);
+                const isFav = favorites.includes(game.id);
                 return (
-                  <button
-                    key={game.id}
-                    onClick={() => setActiveGame(game.id)}
-                    className="glass-panel game-card"
-                    style={{
-                      '--card-accent': game.color,
-                      textAlign: 'left',
-                      padding: 24,
-                      cursor: 'pointer',
-                      color: 'inherit',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      gap: 16,
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
-                        <div
-                          style={{
-                            width: 46,
-                            height: 46,
-                            borderRadius: 14,
-                            background: game.bg,
-                            border: `1px solid ${game.color}55`,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: game.color,
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Icon size={23} />
-                        </div>
-                        <span
-                          style={{
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            padding: '4px 10px',
-                            borderRadius: 99,
-                            background: 'rgba(255,255,255,0.06)',
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          {t(`games.${game.id}.badge`)}
-                        </span>
-                      </div>
-
-                      <h2 style={{ margin: '0 0 4px', fontSize: '1.28rem', fontWeight: 800 }}>
-                        {t(`games.${game.id}.title`)}
-                      </h2>
-                      <div style={{ fontSize: '0.86rem', color: game.color, fontWeight: 600, marginBottom: 10 }}>
-                        {t(`games.${game.id}.subtitle`)}
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
-                        {t(`games.${game.id}.description`)}
-                      </p>
-                    </div>
-
-                    <div
+                  <div key={game.id} style={{ position: 'relative', display: 'flex' }}>
+                    <button
+                      onClick={() => setActiveGame(game.id)}
+                      className="glass-panel game-card"
                       style={{
+                        '--card-accent': game.color,
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: 24,
+                        cursor: 'pointer',
+                        color: 'inherit',
                         display: 'flex',
-                        alignItems: 'center',
+                        flexDirection: 'column',
                         justifyContent: 'space-between',
-                        gap: 10,
-                        flexWrap: 'wrap',
+                        gap: 16,
+                        borderColor: isFav ? 'rgba(251, 191, 36, 0.42)' : undefined,
                       }}
                     >
-                      <span
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 8 }}>
+                          <div
+                            style={{
+                              width: 46,
+                              height: 46,
+                              borderRadius: 14,
+                              background: game.bg,
+                              border: `1px solid ${game.color}55`,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: game.color,
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Icon size={23} />
+                          </div>
+                          <span
+                            style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              padding: '4px 10px',
+                              borderRadius: 99,
+                              background: 'rgba(255,255,255,0.06)',
+                              color: 'var(--text-muted)',
+                              marginRight: 34,
+                            }}
+                          >
+                            {t(`games.${game.id}.badge`)}
+                          </span>
+                        </div>
+
+                        <h2 style={{ margin: '0 0 4px', fontSize: '1.28rem', fontWeight: 800 }}>
+                          {t(`games.${game.id}.title`)}
+                        </h2>
+                        <div style={{ fontSize: '0.86rem', color: game.color, fontWeight: 600, marginBottom: 10 }}>
+                          {t(`games.${game.id}.subtitle`)}
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                          {t(`games.${game.id}.description`)}
+                        </p>
+                      </div>
+
+                      <div
                         style={{
-                          display: 'inline-flex',
+                          display: 'flex',
                           alignItems: 'center',
-                          gap: 6,
-                          fontSize: '0.88rem',
-                          fontWeight: 700,
-                          color: game.color,
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
                         }}
                       >
-                        {t('home.playOn', { level })}
-                      </span>
-
-                      {gStats && (
                         <span
-                          className="mono"
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 6,
-                            fontSize: '0.74rem',
-                            padding: '3px 8px',
-                            borderRadius: 8,
-                            background: 'rgba(255,255,255,0.05)',
-                            border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-muted)',
+                            fontSize: '0.88rem',
+                            fontWeight: 700,
+                            color: game.color,
                           }}
                         >
-                          {gStats.accuracy !== null && (
-                            <span style={{ color: '#34d399', fontWeight: 700 }}>{gStats.accuracy}%</span>
-                          )}
-                          {gStats.bestScore > 0 && (
-                            <>
-                              {gStats.accuracy !== null && <span style={{ opacity: 0.4 }}>·</span>}
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fbbf24', fontWeight: 700 }}>
-                                <Trophy size={11} /> {gStats.bestScore}
-                              </span>
-                            </>
-                          )}
+                          {t('home.playOn', { level })}
                         </span>
-                      )}
-                    </div>
-                  </button>
+
+                        {gStats && (
+                          <span
+                            className="mono"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              fontSize: '0.74rem',
+                              padding: '3px 8px',
+                              borderRadius: 8,
+                              background: 'rgba(255,255,255,0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            {gStats.accuracy !== null && (
+                              <span style={{ color: '#34d399', fontWeight: 700 }}>{gStats.accuracy}%</span>
+                            )}
+                            {gStats.bestScore > 0 && (
+                              <>
+                                {gStats.accuracy !== null && <span style={{ opacity: 0.4 }}>·</span>}
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fbbf24', fontWeight: 700 }}>
+                                  <Trophy size={11} /> {gStats.bestScore}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(game.id)}
+                      aria-label={isFav ? t('home.unpinFavorite') : t('home.pinFavorite')}
+                      title={isFav ? t('home.unpinFavorite') : t('home.pinFavorite')}
+                      style={{
+                        position: 'absolute',
+                        top: 22,
+                        right: 20,
+                        width: 28,
+                        height: 28,
+                        borderRadius: 9,
+                        border: `1px solid ${isFav ? 'rgba(251, 191, 36, 0.5)' : 'rgba(255, 255, 255, 0.1)'}`,
+                        background: isFav ? 'rgba(251, 191, 36, 0.16)' : 'rgba(15, 23, 42, 0.65)',
+                        color: isFav ? '#fbbf24' : 'var(--text-muted)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <Star size={14} fill={isFav ? '#fbbf24' : 'none'} />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -1179,6 +1263,36 @@ export default function App() {
               )}
               {activeGame === 'kasus' && (
                 <KasusSprint
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'satz' && (
+                <SatzExpress
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'alchemie' && (
+                <WortAlchemie
+                  key={gameKey}
+                  level={level}
+                  soundEnabled={soundEnabled}
+                  onProgress={handleRecordProgress}
+                  onRoundComplete={handleRecordRound}
+                  onMistake={handleRecordMistake}
+                />
+              )}
+              {activeGame === 'stil' && (
+                <StilSwitch
                   key={gameKey}
                   level={level}
                   soundEnabled={soundEnabled}

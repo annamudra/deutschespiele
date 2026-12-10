@@ -11,11 +11,14 @@ import { RUNNER_ITEMS } from '../src/data/turm.js';
 import { SNAKE_CHALLENGES } from '../src/data/snake.js';
 import { SURGEON_CASES } from '../src/data/chirurg.js';
 import { SWIPE_CARDS } from '../src/data/swipe.js';
+import { SATZ_EXPRESS_ITEMS } from '../src/data/satz.js';
+import { WORT_ALCHEMIE_ITEMS } from '../src/data/alchemie.js';
+import { STIL_SWITCH_ITEMS } from '../src/data/stil.js';
 import { TRANSLATIONS } from '../src/i18n/translations.js';
 
 const LEVEL_IDS = ['B1', 'B2', 'C1'];
 
-describe('Цілісність даних усіх 9 ігор', () => {
+describe('Цілісність даних усіх 12 ігор', () => {
   it('LEVELS містить B1, B2 та C1 із двома мовами', () => {
     for (const lvl of LEVEL_IDS) {
       assert.ok(LEVELS[lvl], `Missing level ${lvl}`);
@@ -142,6 +145,70 @@ describe('Цілісність даних усіх 9 ігор', () => {
       for (const item of snake) {
         assert.ok(!item.distractors.includes(item.answer));
         assert.ok(item.promptDe);
+      }
+    }
+  });
+
+  it('SATZ_EXPRESS_ITEMS: мінімум 18 речень на рівень, унікальні id і заповнені UK/DE поля', () => {
+    for (const lvl of LEVEL_IDS) {
+      const items = SATZ_EXPRESS_ITEMS[lvl];
+      assert.ok(items.length >= 18, `${lvl} expected >=18 satz items`);
+      const ids = new Set();
+      for (const item of items) {
+        assert.ok(item.id && !ids.has(item.id), `Duplicate or missing id ${item.id}`);
+        ids.add(item.id);
+        assert.ok(Array.isArray(item.tokens) && item.tokens.length >= 5, `Too few tokens in ${item.id}`);
+        assert.ok(item.topic && item.ua && item.uaDe, `Missing prompt fields in ${item.id}`);
+        assert.ok(item.hint && item.hintDe, `Missing hint fields in ${item.id}`);
+        assert.ok(item.rule && item.ruleDe, `Missing rule fields in ${item.id}`);
+        if (item.altSentences) {
+          const baseSorted = [...item.tokens].join(' ').split(/\s+/).sort();
+          for (const alt of item.altSentences) {
+            assert.deepEqual(alt.split(/\s+/).sort(), baseSorted, `altSentence mismatch in ${item.id}`);
+          }
+        }
+      }
+    }
+  });
+
+  it('WORT_ALCHEMIE_ITEMS: мінімум 18 слів на рівень, parts збираються у word без конфліктних decoys', () => {
+    for (const lvl of LEVEL_IDS) {
+      const items = WORT_ALCHEMIE_ITEMS[lvl];
+      assert.ok(items.length >= 18, `${lvl} expected >=18 alchemie items`);
+      const ids = new Set();
+      const words = new Set();
+      for (const item of items) {
+        assert.ok(item.id && !ids.has(item.id), `Duplicate or missing id ${item.id}`);
+        ids.add(item.id);
+        assert.ok(item.word && !words.has(item.word), `Duplicate word ${item.word} in ${lvl}`);
+        words.add(item.word);
+        assert.ok(['der', 'die', 'das'].includes(item.article), `Invalid article in ${item.id}`);
+        assert.ok(item.grundwort && item.grundwort.startsWith(`${item.article} `), `grundwort mismatch in ${item.id}`);
+        assert.equal(item.parts.join('').toLowerCase(), item.word.toLowerCase(), `parts mismatch in ${item.id}`);
+        for (const d of item.decoys || []) {
+          assert.ok(!item.parts.includes(d), `Decoy "${d}" collides with parts in ${item.id}`);
+        }
+        assert.ok(item.ua && item.uaDe && item.example, `Missing prompt/example in ${item.id}`);
+        assert.ok(item.hint && item.hintDe && item.rule && item.ruleDe, `Missing UK/DE notes in ${item.id}`);
+      }
+    }
+  });
+
+  it('STIL_SWITCH_ITEMS: мінімум 18 завдань на рівень, 4 унікальні варіанти, відповідь у варіантах та UK/DE поля', () => {
+    for (const lvl of LEVEL_IDS) {
+      const items = STIL_SWITCH_ITEMS[lvl];
+      assert.ok(items.length >= 18, `${lvl} expected >=18 stil items`);
+      const ids = new Set();
+      for (const item of items) {
+        assert.ok(item.id && !ids.has(item.id), `Duplicate or missing id ${item.id}`);
+        ids.add(item.id);
+        assert.ok(item.source && item.answer, `Missing source/answer in ${item.id}`);
+        assert.equal(item.options.length, 4, `Expected 4 options in ${item.id}`);
+        assert.equal(new Set(item.options).size, 4, `Duplicate options in ${item.id}`);
+        assert.ok(item.options.includes(item.answer), `Answer missing from options in ${item.id}`);
+        assert.ok(item.fromTag && item.fromTagDe && item.toTag && item.toTagDe, `Missing register tags in ${item.id}`);
+        assert.ok(item.situation && item.situationDe, `Missing situation in ${item.id}`);
+        assert.ok(item.hint && item.hintDe && item.explain && item.explainDe, `Missing UK/DE explanations in ${item.id}`);
       }
     }
   });
