@@ -386,39 +386,26 @@ export default function App() {
           ? t(`games.${currentGameMeta.id}.title`)
           : '';
 
-  const activeSubtitle =
-    activeGame === 'mistakes'
-      ? t('mistakes.subtitle')
-      : activeGame === 'mix'
-        ? t('mix.subtitle')
-        : currentGameMeta
-          ? t(`games.${currentGameMeta.id}.subtitle`)
-          : '';
-
   return (
-    <div style={{ minHeight: '100vh', padding: '20px 16px 48px' }}>
+    <div style={{ minHeight: '100vh', padding: activeGame ? '12px 14px 32px' : '20px 16px 48px' }}>
       <div style={{ maxWidth: 1020, margin: '0 auto' }}>
-        {/* Top Navigation */}
-        <header
-          className="glass-panel header-bar"
-          style={{
-            position: 'relative',
-            zIndex: 100,
-            padding: '14px 20px',
-            marginBottom: 28,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 14,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            {activeGame ? (
-              <button className="btn-ghost" onClick={handleExitGame}>
-                <ArrowLeft size={16} /> {t('nav.allGames')}
-              </button>
-            ) : (
+        {/* Full Top Navigation (Home screen only) */}
+        {!activeGame && (
+          <header
+            className="glass-panel header-bar"
+            style={{
+              position: 'relative',
+              zIndex: 100,
+              padding: '14px 20px',
+              marginBottom: 28,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 14,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div
                   style={{
@@ -445,8 +432,7 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            )}
-          </div>
+            </div>
 
           {/* Level Switcher */}
           <div
@@ -777,6 +763,7 @@ export default function App() {
             </button>
           </div>
         </header>
+        )}
 
         {/* Home Menu vs Active View */}
         {!activeGame ? (
@@ -1140,14 +1127,49 @@ export default function App() {
           </main>
         ) : (
           <main className="animate-pop">
-            <div style={{ textAlign: 'center', marginBottom: 18 }}>
-              <h2 style={{ margin: '0 0 4px', fontSize: '1.5rem', fontWeight: 800 }}>
-                {activeTitle}{' '}
-                <span style={{ color: levelMeta.accent }}>· {level}</span>
-              </h2>
-              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                {activeSubtitle}
-              </p>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={handleExitGame}
+                style={{ padding: '7px 12px', fontSize: '0.84rem' }}
+              >
+                <ArrowLeft size={15} /> {t('nav.allGames')}
+              </button>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <h2
+                  style={{
+                    margin: 0,
+                    fontSize: '1.08rem',
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {activeTitle}{' '}
+                  <span style={{ color: levelMeta.accent }}>· {level}</span>
+                </h2>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setSoundEnabled((s) => !s)}
+                  title={soundEnabled ? t('nav.mute') : t('nav.unmute')}
+                  aria-label={soundEnabled ? t('nav.mute') : t('nav.unmute')}
+                  style={{ padding: '6px 8px', flexShrink: 0 }}
+                >
+                  {soundEnabled ? <Volume2 size={15} color="#38bdf8" /> : <VolumeX size={15} color="#94a3b8" />}
+                </button>
+              </div>
             </div>
 
             <Suspense
