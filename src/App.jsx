@@ -106,6 +106,65 @@ function buildHash(view, level) {
   return view ? `#${view}/${level}` : '';
 }
 
+function LevelSwitcher({
+  level,
+  onSelect,
+  ariaLabel,
+  className,
+  compact = false,
+  mobile = false,
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={className}
+      style={{
+        display: 'inline-flex',
+        background: mobile ? 'rgba(15, 23, 42, 0.9)' : 'rgba(10, 15, 30, 0.65)',
+        padding: mobile || compact ? 3 : 4,
+        borderRadius: mobile || compact ? 12 : 14,
+        border: '1px solid var(--border-subtle)',
+        gap: mobile || compact ? 2 : 4,
+        flexShrink: 0,
+      }}
+    >
+      {Object.values(LEVELS).map((lvl) => {
+        const isSelected = level === lvl.id;
+        return (
+          <button
+            key={lvl.id}
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onSelect(lvl.id)}
+            style={{
+              minHeight: mobile ? 44 : undefined,
+              minWidth: mobile ? (compact ? 40 : 44) : undefined,
+              padding: mobile
+                ? compact
+                  ? '6px 8px'
+                  : '6px 10px'
+                : compact
+                  ? '5px 11px'
+                  : '7px 16px',
+              borderRadius: mobile || compact ? 9 : 10,
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 800,
+              fontSize: mobile ? '0.84rem' : compact ? '0.8rem' : '0.88rem',
+              background: isSelected ? lvl.accent : 'transparent',
+              color: isSelected ? '#08101e' : 'var(--text-muted)',
+              transition: 'all 0.16s ease',
+            }}
+          >
+            {lvl.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function App() {
   const { lang, setLang, t, pick } = useLanguage();
 
@@ -282,6 +341,16 @@ export default function App() {
     setActiveGame(null);
   }, []);
 
+  const handleLevelChange = useCallback(
+    (nextLevel) => {
+      if (level !== nextLevel) {
+        stopSpeech();
+        setLevel(nextLevel);
+      }
+    },
+    [level]
+  );
+
   const handleToggleSpeechRate = useCallback(() => {
     setSpeechSlow((prev) => {
       const nextSlow = !prev;
@@ -387,7 +456,7 @@ export default function App() {
           : '';
 
   return (
-    <div style={{ minHeight: '100vh', padding: activeGame ? '12px 14px 32px' : '20px 16px 48px' }}>
+    <div className={`app-shell ${activeGame ? 'app-shell--game' : ''}`}>
       <div style={{ maxWidth: 1020, margin: '0 auto' }}>
         {/* Full Top Navigation (Home screen only) */}
         {!activeGame && (
@@ -434,45 +503,13 @@ export default function App() {
               </div>
             </div>
 
-          {/* Level Switcher */}
-          <div
-            style={{
-              display: 'inline-flex',
-              background: 'rgba(10, 15, 30, 0.65)',
-              padding: 4,
-              borderRadius: 14,
-              border: '1px solid var(--border-subtle)',
-              gap: 4,
-            }}
-          >
-            {Object.values(LEVELS).map((lvl) => {
-              const isSelected = level === lvl.id;
-              return (
-                <button
-                  key={lvl.id}
-                  onClick={() => {
-                    if (level !== lvl.id) {
-                      stopSpeech();
-                      setLevel(lvl.id);
-                    }
-                  }}
-                  style={{
-                    padding: '7px 16px',
-                    borderRadius: 10,
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontWeight: 800,
-                    fontSize: '0.88rem',
-                    background: isSelected ? lvl.accent : 'transparent',
-                    color: isSelected ? '#08101e' : 'var(--text-muted)',
-                    transition: 'all 0.18s ease',
-                  }}
-                >
-                  {lvl.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Level Switcher (desktop header; mobile uses bottom thumb dock) */}
+          <LevelSwitcher
+            level={level}
+            onSelect={handleLevelChange}
+            ariaLabel={t('nav.levelSwitch')}
+            className="desktop-only"
+          />
 
           {/* Sprachkraft + Language + Speech Speed + Sound */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -919,13 +956,7 @@ export default function App() {
             <div
               role="tablist"
               aria-label={t('home.chooseGame')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                flexWrap: 'wrap',
-                marginBottom: 18,
-              }}
+              className="home-categories"
             >
               {CATEGORIES.map((cat) => {
                 const count =
@@ -1025,7 +1056,6 @@ export default function App() {
                               borderRadius: 99,
                               background: 'rgba(255,255,255,0.06)',
                               color: 'var(--text-muted)',
-                              marginRight: 34,
                             }}
                           >
                             {t(`games.${game.id}.badge`)}
@@ -1050,6 +1080,7 @@ export default function App() {
                           justifyContent: 'space-between',
                           gap: 10,
                           flexWrap: 'wrap',
+                          paddingRight: 48,
                         }}
                       >
                         <span
@@ -1103,11 +1134,11 @@ export default function App() {
                       title={isFav ? t('home.unpinFavorite') : t('home.pinFavorite')}
                       style={{
                         position: 'absolute',
-                        top: 22,
-                        right: 20,
-                        width: 28,
-                        height: 28,
-                        borderRadius: 9,
+                        bottom: 12,
+                        right: 12,
+                        width: 44,
+                        height: 44,
+                        borderRadius: 12,
                         border: `1px solid ${isFav ? 'rgba(251, 191, 36, 0.5)' : 'rgba(255, 255, 255, 0.1)'}`,
                         background: isFav ? 'rgba(251, 191, 36, 0.16)' : 'rgba(15, 23, 42, 0.65)',
                         color: isFav ? '#fbbf24' : 'var(--text-muted)',
@@ -1118,7 +1149,7 @@ export default function App() {
                         transition: 'all 0.15s ease',
                       }}
                     >
-                      <Star size={14} fill={isFav ? '#fbbf24' : 'none'} />
+                      <Star size={17} fill={isFav ? '#fbbf24' : 'none'} />
                     </button>
                   </div>
                 );
@@ -1128,10 +1159,12 @@ export default function App() {
         ) : (
           <main className="animate-pop">
             <div
+              className="desktop-only"
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
                 gap: 10,
                 marginBottom: 14,
               }}
@@ -1140,12 +1173,12 @@ export default function App() {
                 type="button"
                 className="btn-ghost"
                 onClick={handleExitGame}
-                style={{ padding: '7px 12px', fontSize: '0.84rem' }}
+                style={{ padding: '7px 12px', fontSize: '0.84rem', flexShrink: 0 }}
               >
                 <ArrowLeft size={15} /> {t('nav.allGames')}
               </button>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 <h2
                   style={{
                     margin: 0,
@@ -1159,6 +1192,12 @@ export default function App() {
                   {activeTitle}{' '}
                   <span style={{ color: levelMeta.accent }}>· {level}</span>
                 </h2>
+                <LevelSwitcher
+                  level={level}
+                  onSelect={handleLevelChange}
+                  ariaLabel={t('nav.levelSwitch')}
+                  compact
+                />
                 <button
                   type="button"
                   className="btn-ghost"
@@ -1170,6 +1209,31 @@ export default function App() {
                   {soundEnabled ? <Volume2 size={15} color="#38bdf8" /> : <VolumeX size={15} color="#94a3b8" />}
                 </button>
               </div>
+            </div>
+
+            {/* Mobile active-game header: read-only centered title (actions live in bottom thumb dock) */}
+            <div
+              className="mobile-only"
+              style={{
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 10,
+              }}
+            >
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: '1.02rem',
+                  fontWeight: 800,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  textAlign: 'center',
+                }}
+              >
+                {activeTitle}{' '}
+                <span style={{ color: levelMeta.accent }}>· {level}</span>
+              </h2>
             </div>
 
             <Suspense
@@ -1327,6 +1391,93 @@ export default function App() {
           </main>
         )}
       </div>
+
+      {/* Mobile Bottom Thumb Dock */}
+      <nav className="thumb-bottom-dock" aria-label="Thumb navigation">
+        {!activeGame ? (
+          <>
+            <LevelSwitcher
+              level={level}
+              onSelect={handleLevelChange}
+              ariaLabel={t('nav.levelSwitch')}
+              mobile
+            />
+
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setActiveGame('mix')}
+              style={{ flex: 1, minHeight: 44, padding: '8px 12px', fontSize: '0.84rem', borderRadius: 12 }}
+            >
+              <Shuffle size={15} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {t('home.dailyMixBtn')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setActiveGame('mistakes')}
+              aria-label={t('home.mistakesBtn')}
+              title={t('home.mistakesBtn')}
+              style={{
+                minHeight: 44,
+                padding: '8px 11px',
+                borderRadius: 12,
+                flexShrink: 0,
+                borderColor: levelMistakeCount > 0 ? 'rgba(251, 113, 133, 0.5)' : 'var(--border-subtle)',
+                background: levelMistakeCount > 0 ? 'rgba(251, 113, 133, 0.12)' : undefined,
+                color: levelMistakeCount > 0 ? '#fda4af' : 'var(--text-muted)',
+              }}
+            >
+              <BookOpenCheck size={16} />
+              <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 800 }}>
+                {levelMistakeCount}
+              </span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={handleExitGame}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 44,
+                padding: '8px 10px',
+                justifyContent: 'center',
+                fontSize: '0.84rem',
+                borderRadius: 12,
+              }}
+            >
+              <ArrowLeft size={16} style={{ flexShrink: 0 }} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {t('nav.allGames')}
+              </span>
+            </button>
+            <LevelSwitcher
+              level={level}
+              onSelect={handleLevelChange}
+              ariaLabel={t('nav.levelSwitch')}
+              mobile
+              compact
+            />
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setSoundEnabled((s) => !s)}
+              title={soundEnabled ? t('nav.mute') : t('nav.unmute')}
+              aria-label={soundEnabled ? t('nav.mute') : t('nav.unmute')}
+              style={{ minWidth: 44, minHeight: 44, padding: '8px 10px', borderRadius: 12, flexShrink: 0 }}
+            >
+              {soundEnabled ? <Volume2 size={18} color="#38bdf8" /> : <VolumeX size={18} color="#94a3b8" />}
+            </button>
+          </>
+        )}
+      </nav>
 
       <AuthModal
         isOpen={showAuthModal}

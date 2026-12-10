@@ -436,7 +436,7 @@ export default function SatzChirurg({ level, soundEnabled, onProgress, onRoundCo
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           {phase === 'locate' && current.grammarTag && !hintShown && (
             <button
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => setHintShown(true)}
               style={{ padding: '5px 11px', fontSize: '0.8rem' }}
             >
@@ -571,9 +571,22 @@ export default function SatzChirurg({ level, soundEnabled, onProgress, onRoundCo
         </div>
 
         {phase === 'locate' && (
-          <div style={{ marginTop: 14, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            {t('chirurg.keyboardTipLocate')}
-          </div>
+          <>
+            <div className="thumb-bar-hint" style={{ marginTop: 14, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              {t('chirurg.keyboardTipLocate')}
+            </div>
+            {current.grammarTag && !hintShown && (
+              <div className="thumb-bar mobile-only" style={{ marginTop: 14 }}>
+                <button
+                  className="btn-ghost"
+                  onClick={() => setHintShown(true)}
+                  style={{ flex: 1, fontSize: '0.84rem' }}
+                >
+                  <Lightbulb size={15} color="#fbbf24" /> {t('chirurg.hintBtn')}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -688,7 +701,7 @@ export default function SatzChirurg({ level, soundEnabled, onProgress, onRoundCo
               <Sparkles size={18} color="#34d399" style={{ flexShrink: 0 }} />
               <span>{pick(current, 'errorNote')}</span>
             </div>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div className="thumb-bar" style={{ justifyContent: 'flex-end', flex: '1 1 auto' }}>
               <button className="btn-ghost" onClick={() => speakGerman(fixedSentenceText)}>
                 <Volume2 size={16} color="#38bdf8" /> {t('common.speak')}
               </button>

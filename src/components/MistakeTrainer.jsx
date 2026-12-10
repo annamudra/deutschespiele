@@ -369,11 +369,11 @@ export default function MistakeTrainer({
           </div>
 
           {!revealed ? (
-            <div style={{ textAlign: 'center', marginTop: 10 }}>
+            <div className="thumb-bar" style={{ justifyContent: 'center', marginTop: 10, flexDirection: 'column', alignItems: 'stretch' }}>
               <button type="button" className="btn-primary" onClick={handleReveal}>
                 <Eye size={17} /> {t('mistakes.showAnswer')}
               </button>
-              <div style={{ marginTop: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              <div className="thumb-bar-hint" style={{ marginTop: 4, fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center' }}>
                 {t('mistakes.shortcutReveal')}
               </div>
             </div>
@@ -397,10 +397,10 @@ export default function MistakeTrainer({
                     type="button"
                     className="btn-ghost"
                     onClick={() => speakGerman(current.speakText || current.answer)}
-                    style={{ padding: '5px 9px' }}
+                    style={{ padding: '6px 10px' }}
                     aria-label={t('common.speak')}
                   >
-                    <Volume2 size={15} color="#38bdf8" />
+                    <Volume2 size={16} color="#38bdf8" />
                   </button>
                 </div>
                 {(pick(current, 'rule') || current.rule) && (
@@ -410,7 +410,7 @@ export default function MistakeTrainer({
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="thumb-bar" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <button
                   type="button"
                   className="btn-ghost"
@@ -435,7 +435,7 @@ export default function MistakeTrainer({
                   <CheckCircle2 size={16} /> {t('mistakes.btnKnown')}
                 </button>
               </div>
-              <div style={{ marginTop: 12, textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              <div className="thumb-bar-hint" style={{ marginTop: 12, textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {t('mistakes.shortcutGrade')}
               </div>
             </div>

@@ -326,7 +326,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
             <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>3 / 3</div>
           </div>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="thumb-actions-row" style={{ justifyContent: 'center', gap: 10 }}>
           <button type="button" className="btn-primary" onClick={restart}>
             <RotateCcw size={16} /> {t('mix.againBtn')}
           </button>
@@ -755,9 +755,19 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
                 {feedbackRule}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="button" className="btn-primary" onClick={handleNext} style={{ padding: '9px 18px' }}>
-                  {idx + 1 >= deck.length ? t('common.results') : t('common.next')} <ArrowRight size={15} />
+              <div className="thumb-bar" style={{ justifyContent: 'flex-end' }}>
+                {answered.speakText && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => speakGerman(answered.speakText)}
+                    aria-label={t('common.speak')}
+                  >
+                    <Volume2 size={16} color="#38bdf8" /> {t('common.speak')}
+                  </button>
+                )}
+                <button type="button" className="btn-primary" onClick={handleNext} style={{ padding: '10px 20px' }}>
+                  {idx + 1 >= deck.length ? t('common.results') : t('common.next')} <ArrowRight size={16} />
                 </button>
               </div>
             </div>

@@ -506,7 +506,7 @@ export default function WordSnake({ level, soundEnabled, onProgress, onRoundComp
           <span className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>⚡ {score}</span>
           {(status === 'playing' || status === 'paused') && (
             <button
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={togglePause}
               title={status === 'paused' ? t('snake.resume') : t('snake.pausedTitle')}
               aria-label={status === 'paused' ? t('snake.resume') : t('snake.pausedTitle')}
@@ -623,15 +623,15 @@ export default function WordSnake({ level, soundEnabled, onProgress, onRoundComp
               alignItems: 'center',
               justifyContent: 'center',
               textAlign: 'center',
-              padding: 24,
+              padding: '16px 18px',
               zIndex: 20,
               overflowY: 'auto',
             }}
           >
-            <div style={{ fontSize: '2.4rem', marginBottom: 6 }}>
+            <div style={{ fontSize: '2rem', marginBottom: 4 }}>
               {status === 'won' ? '🏆' : status === 'paused' ? '⏸️' : '🐍'}
             </div>
-            <h3 style={{ margin: '0 0 8px', fontSize: '1.4rem' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: '1.28rem' }}>
               {status === 'ready'
                 ? t('snake.readyTitle', { level })
                 : status === 'paused'
@@ -648,8 +648,8 @@ export default function WordSnake({ level, soundEnabled, onProgress, onRoundComp
             )}
 
             {status !== 'paused' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t('snake.speedLabel')}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('snake.speedLabel')}</span>
                 {[
                   { key: 'slow', label: t('snake.speedSlow') },
                   { key: 'normal', label: t('snake.speedNormal') },
@@ -659,7 +659,7 @@ export default function WordSnake({ level, soundEnabled, onProgress, onRoundComp
                     key={opt.key}
                     className={speedKey === opt.key ? 'btn-primary' : 'btn-ghost'}
                     onClick={() => setSpeedKey(opt.key)}
-                    style={{ padding: '5px 12px', fontSize: '0.82rem' }}
+                    style={{ minHeight: 36, padding: '5px 10px', fontSize: '0.78rem' }}
                   >
                     {opt.label}
                   </button>
@@ -726,22 +726,38 @@ export default function WordSnake({ level, soundEnabled, onProgress, onRoundComp
       </div>
 
       {/* Controls hint + On-screen D-Pad */}
-      <div style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 10 }}>
+      <div className="thumb-bar-hint" style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 10 }}>
         {t('snake.swipeHint')} · {t('snake.startHint')}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 10 }}>
-        <button className="btn-ghost" onClick={() => changeDirection(0, -1)} style={{ padding: '10px 18px' }} aria-label="Up">
-          <ArrowUp size={18} />
-        </button>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10, width: '100%', maxWidth: 244 }}>
+          <div />
+          <button className="btn-ghost thumb-dpad-btn" onClick={() => changeDirection(0, -1)} aria-label="Up">
+            <ArrowUp size={20} />
+          </button>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            {(status === 'playing' || status === 'paused') && (
+              <button
+                className="btn-ghost mobile-only"
+                onClick={togglePause}
+                title={status === 'paused' ? t('snake.resume') : t('snake.pausedTitle')}
+                aria-label={status === 'paused' ? t('snake.resume') : t('snake.pausedTitle')}
+                style={{ minWidth: 52, minHeight: 52 }}
+              >
+                {status === 'paused' ? <Play size={18} /> : <Pause size={18} />}
+              </button>
+            )}
+          </div>
+        </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn-ghost" onClick={() => changeDirection(-1, 0)} style={{ padding: '10px 18px' }} aria-label="Left">
-            <ArrowLeft size={18} />
+          <button className="btn-ghost thumb-dpad-btn" onClick={() => changeDirection(-1, 0)} aria-label="Left">
+            <ArrowLeft size={20} />
           </button>
-          <button className="btn-ghost" onClick={() => changeDirection(0, 1)} style={{ padding: '10px 18px' }} aria-label="Down">
-            <ArrowDown size={18} />
+          <button className="btn-ghost thumb-dpad-btn" onClick={() => changeDirection(0, 1)} aria-label="Down">
+            <ArrowDown size={20} />
           </button>
-          <button className="btn-ghost" onClick={() => changeDirection(1, 0)} style={{ padding: '10px 18px' }} aria-label="Right">
-            <ArrowRight size={18} />
+          <button className="btn-ghost thumb-dpad-btn" onClick={() => changeDirection(1, 0)} aria-label="Right">
+            <ArrowRight size={20} />
           </button>
         </div>
       </div>

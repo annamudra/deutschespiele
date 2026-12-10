@@ -489,7 +489,7 @@ export default function StilSwitch({ level, soundEnabled, onProgress, onRoundCom
               </div>
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-ghost desktop-only"
                 onClick={() => setPaused((p) => !p)}
                 style={{ padding: '6px 10px', fontSize: '0.8rem' }}
                 disabled={resolved}
@@ -646,7 +646,7 @@ export default function StilSwitch({ level, soundEnabled, onProgress, onRoundCom
             </span>
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => speakGerman(current.source)}
               style={{ padding: '4px 9px', fontSize: '0.76rem' }}
             >
@@ -658,13 +658,13 @@ export default function StilSwitch({ level, soundEnabled, onProgress, onRoundCom
           </div>
         </div>
 
-        {/* Controls: Hint & 50:50 */}
+        {/* Controls: Hint & 50:50 (desktop here; mobile in bottom thumb bar) */}
         {!resolved && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
             <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#cbd5e1' }}>
               {t('stil.choosePrompt', { target: pick(current, 'toTag') })}
             </span>
-            <div style={{ display: 'inline-flex', gap: 8 }}>
+            <div className="desktop-only" style={{ display: 'inline-flex', gap: 8 }}>
               <button
                 type="button"
                 className="btn-ghost"
@@ -790,9 +790,54 @@ export default function StilSwitch({ level, soundEnabled, onProgress, onRoundCom
         </div>
 
         {!resolved ? (
-          <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-            {mode === 'blitz' && !isCustomPractice ? t('stil.keyboardTipBlitz') : t('stil.keyboardTip')}
-          </div>
+          <>
+            <div className="thumb-bar-hint" style={{ fontSize: '0.77rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+              {mode === 'blitz' && !isCustomPractice ? t('stil.keyboardTipBlitz') : t('stil.keyboardTip')}
+            </div>
+            <div className="thumb-bar mobile-only" style={{ justifyContent: 'space-between' }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={handle5050}
+                disabled={used5050}
+                style={{ fontSize: '0.8rem', flex: 1 }}
+              >
+                <Sparkles size={14} color="#38bdf8" /> {t('stil.skill5050')}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setShowHint(true)}
+                disabled={showHint}
+                style={{
+                  fontSize: '0.8rem',
+                  flex: 1,
+                  borderColor: showHint ? 'rgba(251, 191, 36, 0.4)' : undefined,
+                  color: showHint ? '#fde68a' : undefined,
+                }}
+              >
+                <Lightbulb size={14} color="#fbbf24" /> {showHint ? t('stil.hintShown') : t('stil.hintBtn')}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => speakGerman(current.source)}
+                aria-label={t('common.listen')}
+              >
+                <Volume2 size={16} color="#94a3b8" />
+              </button>
+              {mode === 'blitz' && !isCustomPractice && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setPaused((p) => !p)}
+                  aria-label={paused ? t('common.resume') : t('common.pause')}
+                >
+                  {paused ? <Play size={16} /> : <Pause size={16} />}
+                </button>
+              )}
+            </div>
+          </>
         ) : (
           <div className="animate-pop">
             <div
@@ -824,7 +869,7 @@ export default function StilSwitch({ level, soundEnabled, onProgress, onRoundCom
 
                 <button
                   type="button"
-                  className="btn-ghost"
+                  className="btn-ghost desktop-only"
                   onClick={() => speakGerman(current.answer)}
                   style={{ padding: '5px 10px', fontSize: '0.8rem' }}
                 >
@@ -837,10 +882,18 @@ export default function StilSwitch({ level, soundEnabled, onProgress, onRoundCom
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <div className="thumb-bar" style={{ justifyContent: 'space-between' }}>
+              <span className="thumb-bar-hint" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {t('stil.nextHint')}
               </span>
+              <button
+                type="button"
+                className="btn-ghost mobile-only"
+                onClick={() => speakGerman(current.answer)}
+                style={{ fontSize: '0.82rem' }}
+              >
+                <Volume2 size={15} color="#f472b6" /> {t('stil.listenTarget')}
+              </button>
               <button type="button" className="btn-primary" onClick={handleNext}>
                 {idx + 1 >= items.length && mode === 'classic' ? t('common.results') : t('common.next')} <ArrowRight size={16} />
               </button>

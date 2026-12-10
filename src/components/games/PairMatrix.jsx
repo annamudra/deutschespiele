@@ -311,7 +311,7 @@ export default function PairMatrix({ level, soundEnabled, onProgress, onRoundCom
 
           {hasTranslationHint && (
             <button
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => setShowHints((h) => !h)}
               style={{
                 padding: '6px 10px',
@@ -363,7 +363,7 @@ export default function PairMatrix({ level, soundEnabled, onProgress, onRoundCom
           </span>
           {!won && !timedOut && (
             <button
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => setIsPaused((p) => !p)}
               title={isPaused ? t('common.resume') : t('common.pause')}
               aria-label={isPaused ? t('common.resume') : t('common.pause')}
@@ -372,7 +372,7 @@ export default function PairMatrix({ level, soundEnabled, onProgress, onRoundCom
               {isPaused ? <Play size={14} /> : <Pause size={14} />}
             </button>
           )}
-          <button className="btn-ghost" onClick={() => startRound()} style={{ padding: '6px 12px', fontSize: '0.82rem' }}>
+          <button className="btn-ghost desktop-only" onClick={() => startRound()} style={{ padding: '6px 12px', fontSize: '0.82rem' }}>
             <RotateCcw size={14} /> {t('common.restart')}
           </button>
         </div>
@@ -665,9 +665,39 @@ export default function PairMatrix({ level, soundEnabled, onProgress, onRoundCom
         </div>
       )}
 
-      <div style={{ marginTop: 12, textAlign: 'center', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+      <div className="thumb-bar-hint" style={{ marginTop: 12, textAlign: 'center', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
         {t('matrix.keyboardHint')}
       </div>
+      {!won && !timedOut && (
+        <div className="thumb-bar mobile-only" style={{ marginTop: 14, justifyContent: 'space-between' }}>
+          {hasTranslationHint && (
+            <button
+              className="btn-ghost"
+              onClick={() => setShowHints((h) => !h)}
+              style={{
+                flex: 1,
+                fontSize: '0.82rem',
+                borderColor: showHints ? 'rgba(56, 189, 248, 0.4)' : 'rgba(255,255,255,0.14)',
+                color: showHints ? '#38bdf8' : 'var(--text-muted)',
+              }}
+            >
+              {showHints ? <Eye size={14} /> : <EyeOff size={14} />}
+              {showHints ? t('matrix.showHints') : t('matrix.hideHints')}
+            </button>
+          )}
+          <button
+            className="btn-ghost"
+            onClick={() => setIsPaused((p) => !p)}
+            title={isPaused ? t('common.resume') : t('common.pause')}
+            aria-label={isPaused ? t('common.resume') : t('common.pause')}
+          >
+            {isPaused ? <Play size={16} /> : <Pause size={16} />}
+          </button>
+          <button className="btn-ghost" onClick={() => startRound()} style={{ flex: 1, fontSize: '0.82rem' }}>
+            <RotateCcw size={15} /> {t('common.restart')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -417,7 +417,7 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
                 </div>
                 {!feedback && (
                   <button
-                    className="btn-ghost"
+                    className="btn-ghost desktop-only"
                     onClick={() => setIsPaused((p) => !p)}
                     title={isPaused ? t('common.resume') : t('common.pause')}
                     aria-label={isPaused ? t('common.resume') : t('common.pause')}
@@ -534,6 +534,7 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
                 textAlign: 'center',
                 cursor: feedback ? 'default' : isDragging ? 'grabbing' : 'grab',
                 touchAction: 'none',
+                background: '#121a34',
                 transform: `translateX(${dragX}px) rotate(${dragX * 0.055}deg)`,
                 transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s',
                 borderWidth: 2,
@@ -617,66 +618,79 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
               <div style={{ fontSize: '1.35rem', fontWeight: 800, lineHeight: 1.45, maxWidth: 480 }}>
                 «{current.text}»
               </div>
-
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  speakGerman(current.text);
-                }}
-                className="btn-ghost"
-                style={{ marginTop: 14, padding: '6px 12px', fontSize: '0.82rem' }}
-              >
-                <Volume2 size={15} color="#38bdf8" /> {t('common.listen')}
-              </button>
             </div>
           </div>
 
           {/* Action Buttons or Feedback */}
           {!feedback ? (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <button
-                  onClick={() => handleDecision(false)}
-                  style={{
-                    padding: '15px 18px',
-                    borderRadius: 16,
-                    border: '1.5px solid rgba(251, 113, 133, 0.5)',
-                    background: 'rgba(251, 113, 133, 0.14)',
-                    color: '#fb7185',
-                    fontWeight: 800,
-                    fontSize: '1rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <ThumbsDown size={18} /> {t('swipe.btnFake')}
-                </button>
-                <button
-                  onClick={() => handleDecision(true)}
-                  style={{
-                    padding: '15px 18px',
-                    borderRadius: 16,
-                    border: '1.5px solid rgba(52, 211, 153, 0.5)',
-                    background: 'rgba(52, 211, 153, 0.14)',
-                    color: '#34d399',
-                    fontWeight: 800,
-                    fontSize: '1rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <ThumbsUp size={18} /> {t('swipe.btnTrue', { level })}
-                </button>
+              <div className="thumb-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                <div className="thumb-actions-row" style={{ justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={() => speakGerman(current.text)}
+                    className="btn-ghost"
+                    style={{ flex: 1, fontSize: '0.84rem' }}
+                  >
+                    <Volume2 size={16} color="#38bdf8" /> {t('common.listen')}
+                  </button>
+                  {mode === 'blitz' && (
+                    <button
+                      type="button"
+                      className="btn-ghost mobile-only"
+                      onClick={() => setIsPaused((p) => !p)}
+                      title={isPaused ? t('common.resume') : t('common.pause')}
+                      aria-label={isPaused ? t('common.resume') : t('common.pause')}
+                      style={{ fontSize: '0.84rem' }}
+                    >
+                      {isPaused ? <Play size={16} /> : <Pause size={16} />}
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <button
+                    onClick={() => handleDecision(false)}
+                    style={{
+                      minHeight: 54,
+                      padding: '15px 18px',
+                      borderRadius: 16,
+                      border: '1.5px solid rgba(251, 113, 133, 0.5)',
+                      background: 'rgba(251, 113, 133, 0.14)',
+                      color: '#fb7185',
+                      fontWeight: 800,
+                      fontSize: '1rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <ThumbsDown size={18} /> {t('swipe.btnFake')}
+                  </button>
+                  <button
+                    onClick={() => handleDecision(true)}
+                    style={{
+                      minHeight: 54,
+                      padding: '15px 18px',
+                      borderRadius: 16,
+                      border: '1.5px solid rgba(52, 211, 153, 0.5)',
+                      background: 'rgba(52, 211, 153, 0.14)',
+                      color: '#34d399',
+                      fontWeight: 800,
+                      fontSize: '1rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <ThumbsUp size={18} /> {t('swipe.btnTrue', { level })}
+                  </button>
+                </div>
               </div>
-              <div style={{ textAlign: 'center', marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              <div className="thumb-bar-hint" style={{ textAlign: 'center', marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {mode === 'blitz' ? t('swipe.shortcutsHintBlitz') : t('swipe.shortcutsHint')}
               </div>
             </>
@@ -691,31 +705,21 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
                 borderColor: feedback.isCorrect ? 'rgba(52, 211, 153, 0.45)' : 'rgba(251, 113, 133, 0.45)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flex: 1, minWidth: 220, fontSize: '0.94rem' }}>
-                  <Sparkles size={18} color={feedback.isCorrect ? '#34d399' : '#fb7185'} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <div>
-                    {feedback.isTimeout && (
-                      <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 4 }}>
-                        {t('swipe.timeout')}
-                      </div>
-                    )}
-                    {feedback.speedBonus > 0 && (
-                      <div className="mono" style={{ fontSize: '0.8rem', color: '#fbbf24', fontWeight: 700, marginBottom: 3 }}>
-                        ⚡ {t('swipe.speedBonus', { bonus: feedback.speedBonus })}
-                      </div>
-                    )}
-                    <span>{pick(feedback.card, 'note')}</span>
-                  </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: '0.94rem' }}>
+                <Sparkles size={18} color={feedback.isCorrect ? '#34d399' : '#fb7185'} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  {feedback.isTimeout && (
+                    <div style={{ fontWeight: 700, color: '#fb7185', marginBottom: 4 }}>
+                      {t('swipe.timeout')}
+                    </div>
+                  )}
+                  {feedback.speedBonus > 0 && (
+                    <div className="mono" style={{ fontSize: '0.8rem', color: '#fbbf24', fontWeight: 700, marginBottom: 3 }}>
+                      ⚡ {t('swipe.speedBonus', { bonus: feedback.speedBonus })}
+                    </div>
+                  )}
+                  <span>{pick(feedback.card, 'note')}</span>
                 </div>
-                <button className="btn-primary" onClick={handleNext}>
-                  {mode === 'blitz' && lives <= 0
-                    ? t('common.results')
-                    : idx + 1 >= cards.length
-                    ? t('common.results')
-                    : t('common.next')}{' '}
-                  <ArrowRight size={17} />
-                </button>
               </div>
 
               {feedback.card.correction && (
@@ -739,13 +743,32 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
                   <button
                     onClick={() => speakGerman(feedback.card.correction)}
                     className="btn-ghost"
-                    style={{ padding: '4px 10px', fontSize: '0.78rem', flexShrink: 0 }}
+                    style={{ padding: '6px 10px', fontSize: '0.78rem', flexShrink: 0 }}
                     aria-label={t('common.speak')}
                   >
-                    <Volume2 size={14} color="#34d399" />
+                    <Volume2 size={15} color="#34d399" />
                   </button>
                 </div>
               )}
+
+              <div className="thumb-bar" style={{ justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => speakGerman(feedback.card.correction || current.text)}
+                  className="btn-ghost"
+                  style={{ fontSize: '0.84rem' }}
+                >
+                  <Volume2 size={16} color="#38bdf8" /> {t('common.listen')}
+                </button>
+                <button className="btn-primary" onClick={handleNext}>
+                  {mode === 'blitz' && lives <= 0
+                    ? t('common.results')
+                    : idx + 1 >= cards.length
+                    ? t('common.results')
+                    : t('common.next')}{' '}
+                  <ArrowRight size={17} />
+                </button>
+              </div>
             </div>
           )}
         </>

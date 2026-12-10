@@ -572,7 +572,7 @@ export default function WortAlchemie({ level, soundEnabled, onProgress, onRoundC
           {!solved && (
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => setShowHint(true)}
               disabled={showHint}
               style={{
@@ -620,7 +620,7 @@ export default function WortAlchemie({ level, soundEnabled, onProgress, onRoundC
               <FlaskConical size={15} /> {solved ? t('alchemie.reactorDone') : t('alchemie.reactorTitle')}
             </span>
             {!solved && selectedPoolIndices.length > 0 && (
-              <div style={{ display: 'inline-flex', gap: 6 }}>
+              <div className="desktop-only" style={{ display: 'inline-flex', gap: 6 }}>
                 <button
                   type="button"
                   className="btn-ghost"
@@ -844,10 +844,43 @@ export default function WortAlchemie({ level, soundEnabled, onProgress, onRoundC
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-              <span style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+            <div className="thumb-bar thumb-bar--inline" style={{ justifyContent: 'space-between' }}>
+              <span className="thumb-bar-hint" style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
                 {t('alchemie.keyboardTip')}
               </span>
+              <div className="mobile-only" style={{ width: '100%', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => handleRemoveAtom(selectedPoolIndices.length - 1)}
+                  disabled={selectedPoolIndices.length === 0}
+                  style={{ flex: 1, fontSize: '0.78rem' }}
+                >
+                  <Delete size={14} /> {t('alchemie.undoBtn')}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={handleClearReactor}
+                  disabled={selectedPoolIndices.length === 0}
+                  style={{ flex: 1, fontSize: '0.78rem' }}
+                >
+                  <RotateCcw size={13} /> {t('common.reset')}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setShowHint(true)}
+                  disabled={showHint}
+                  style={{
+                    fontSize: '0.78rem',
+                    borderColor: showHint ? 'rgba(251, 191, 36, 0.4)' : undefined,
+                    color: showHint ? '#fde68a' : undefined,
+                  }}
+                >
+                  <Lightbulb size={15} color="#fbbf24" />
+                </button>
+              </div>
               <button
                 type="button"
                 className="btn-primary"
@@ -887,7 +920,8 @@ export default function WortAlchemie({ level, soundEnabled, onProgress, onRoundC
                           type="button"
                           onClick={() => handleArticleGuess(art)}
                           style={{
-                            padding: '7px 14px',
+                            minHeight: 44,
+                            padding: '8px 14px',
                             borderRadius: 10,
                             border: `1.5px solid ${st.border}`,
                             background: st.bg,
@@ -948,7 +982,7 @@ export default function WortAlchemie({ level, soundEnabled, onProgress, onRoundC
 
                 <button
                   type="button"
-                  className="btn-ghost"
+                  className="btn-ghost desktop-only"
                   onClick={() => speakGerman(current.example)}
                   style={{ padding: '5px 10px', fontSize: '0.8rem' }}
                 >
@@ -964,10 +998,18 @@ export default function WortAlchemie({ level, soundEnabled, onProgress, onRoundC
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <div className="thumb-bar" style={{ justifyContent: 'space-between' }}>
+              <span className="thumb-bar-hint" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {t('alchemie.nextHint')}
               </span>
+              <button
+                type="button"
+                className="btn-ghost mobile-only"
+                onClick={() => speakGerman(current.example)}
+                style={{ fontSize: '0.82rem' }}
+              >
+                <Volume2 size={15} color="#34d399" /> {t('alchemie.exampleBtn')}
+              </button>
               <button type="button" className="btn-primary" onClick={handleNext}>
                 {idx + 1 >= items.length ? t('common.results') : t('common.next')} <ArrowRight size={16} />
               </button>

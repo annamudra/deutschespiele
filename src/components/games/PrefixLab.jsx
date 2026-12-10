@@ -319,7 +319,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress, onRoundComp
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {!solved && (
               <button
-                className="btn-ghost"
+                className="btn-ghost desktop-only"
                 onClick={() => setShowHint(true)}
                 style={{ padding: '6px 10px', fontSize: '0.82rem' }}
               >
@@ -449,8 +449,18 @@ export default function PrefixLab({ level, soundEnabled, onProgress, onRoundComp
               );
             })}
           </div>
-          <div style={{ textAlign: 'center', marginTop: 14, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          <div className="thumb-bar-hint" style={{ textAlign: 'center', marginTop: 14, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
             {t('prefix.keyboardTip')}
+          </div>
+          <div className="thumb-bar mobile-only" style={{ marginTop: 14, justifyContent: 'center' }}>
+            <button
+              className="btn-ghost"
+              onClick={() => setShowHint(true)}
+              disabled={showHint}
+              style={{ flex: 1, fontSize: '0.86rem' }}
+            >
+              <Lightbulb size={16} color="#fbbf24" /> {t('common.hint')}
+            </button>
           </div>
         </>
       ) : (
@@ -545,7 +555,7 @@ export default function PrefixLab({ level, soundEnabled, onProgress, onRoundComp
                 <div style={{ fontSize: '0.96rem', color: '#e2e8f0' }}>«{current.example}»</div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="desktop-only" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button className="btn-ghost" onClick={() => speakGerman(current.fullWord)}>
                   <Volume2 size={16} color="#34d399" /> {t('prefix.wordBtn')}
                 </button>
@@ -613,6 +623,18 @@ export default function PrefixLab({ level, soundEnabled, onProgress, onRoundComp
                 </div>
               </div>
             )}
+          </div>
+
+          <div className="thumb-bar mobile-only" style={{ justifyContent: 'space-between' }}>
+            <button className="btn-ghost" onClick={() => speakGerman(current.fullWord)} style={{ fontSize: '0.82rem' }}>
+              <Volume2 size={15} color="#34d399" /> {t('prefix.wordBtn')}
+            </button>
+            <button className="btn-ghost" onClick={() => speakGerman(current.example)} style={{ fontSize: '0.82rem' }}>
+              <Volume2 size={15} color="#38bdf8" /> {t('prefix.exampleBtn')}
+            </button>
+            <button className="btn-primary" onClick={handleNext}>
+              {idx + 1 >= items.length ? t('common.finish') : t('common.next')} <ArrowRight size={17} />
+            </button>
           </div>
         </div>
       )}

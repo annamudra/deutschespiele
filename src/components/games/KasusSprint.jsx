@@ -554,7 +554,7 @@ export default function KasusSprint({ level, soundEnabled, onProgress, onRoundCo
               </span>
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-ghost desktop-only"
                 onClick={() => setIsPaused((p) => !p)}
                 disabled={solved}
                 style={{ padding: '6px 9px' }}
@@ -673,7 +673,7 @@ export default function KasusSprint({ level, soundEnabled, onProgress, onRoundCo
           {!solved ? (
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => setShowHint(true)}
               disabled={showHint}
               style={{ padding: '6px 12px', fontSize: '0.82rem' }}
@@ -684,7 +684,7 @@ export default function KasusSprint({ level, soundEnabled, onProgress, onRoundCo
           ) : (
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => speakGerman(current.fullSentence)}
               style={{ padding: '6px 12px', fontSize: '0.82rem', color: '#38bdf8' }}
             >
@@ -848,6 +848,7 @@ export default function KasusSprint({ level, soundEnabled, onProgress, onRoundCo
               })}
             </div>
             <div
+              className="thumb-bar-hint"
               style={{
                 textAlign: 'center',
                 marginTop: 16,
@@ -856,6 +857,29 @@ export default function KasusSprint({ level, soundEnabled, onProgress, onRoundCo
               }}
             >
               {mode === 'blitz' ? t('kasus.keyboardTipBlitz') : t('kasus.keyboardTip')}
+            </div>
+            <div className="thumb-bar mobile-only" style={{ marginTop: 14, justifyContent: 'space-between' }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setShowHint(true)}
+                disabled={showHint}
+                style={{ flex: 1, fontSize: '0.84rem' }}
+              >
+                <Lightbulb size={15} color="#fbbf24" />{' '}
+                {showHint ? t('kasus.hintShown') : t('kasus.hintBtn')}
+              </button>
+              {mode === 'blitz' && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setIsPaused((p) => !p)}
+                  title={isPaused ? t('common.resume') : t('common.pause')}
+                  aria-label={isPaused ? t('common.resume') : t('common.pause')}
+                >
+                  {isPaused ? <Play size={16} /> : <Pause size={16} />}
+                </button>
+              )}
             </div>
           </>
         ) : (
@@ -926,7 +950,15 @@ export default function KasusSprint({ level, soundEnabled, onProgress, onRoundCo
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div className="thumb-bar" style={{ justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn-ghost mobile-only"
+                onClick={() => speakGerman(current.fullSentence)}
+                style={{ color: '#38bdf8' }}
+              >
+                <Volume2 size={16} /> {t('common.listen')}
+              </button>
               <button className="btn-primary" onClick={handleNext}>
                 {idx + 1 >= items.length ? t('common.results') : t('common.next')}{' '}
                 <ArrowRight size={17} />

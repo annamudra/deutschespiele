@@ -535,7 +535,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
           </div>
 
           <button
-            className="btn-ghost"
+            className="btn-ghost desktop-only"
             onClick={() => setShowTranslation((v) => !v)}
             title={t('artikel.toggleTitle')}
             style={{ padding: '6px 10px', fontSize: '0.8rem' }}
@@ -545,7 +545,7 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
           </button>
 
           <button
-            className="btn-ghost"
+            className="btn-ghost desktop-only"
             onClick={() => status === 'playing' && setIsPaused((p) => !p)}
             title={isPaused ? t('artikel.resume') : t('artikel.pause')}
             aria-label={isPaused ? t('artikel.resume') : t('artikel.pause')}
@@ -755,6 +755,8 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
                 onClick={() => handleAnswer(p.article)}
                 disabled={status !== 'playing' || isPaused}
                 style={{
+                  minWidth: 56,
+                  minHeight: 56,
                   background: isChosenWrong ? 'rgba(251, 113, 133, 0.25)' : p.bg,
                   border: `2px solid ${isChosenWrong ? '#fb7185' : p.color}`,
                   boxShadow: isCorrectPortal
@@ -777,8 +779,9 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
                 <span style={{ fontSize: '1.2rem', fontWeight: 800, color: isChosenWrong ? '#fb7185' : p.color }}>
                   {p.label}
                 </span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  {t(p.hintKey)} · <span className="mono">{p.keyHint}</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                  {t(p.hintKey)}
+                  <span className="mono desktop-only"> · {p.keyHint}</span>
                 </span>
               </button>
             );
@@ -817,11 +820,37 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
         </div>
         {status === 'feedback' && (
           <button
-            className="btn-ghost"
+            className="btn-ghost desktop-only"
             onClick={advanceAfterFeedback}
             style={{ padding: '5px 11px', fontSize: '0.8rem', flexShrink: 0 }}
           >
             {t('common.next')} <ArrowRight size={14} />
+          </button>
+        )}
+      </div>
+
+      {/* Mobile Thumb Controls */}
+      <div className="thumb-bar mobile-only" style={{ marginTop: 12, justifyContent: 'space-between' }}>
+        <button
+          className="btn-ghost"
+          onClick={() => setShowTranslation((v) => !v)}
+          title={t('artikel.toggleTitle')}
+          style={{ flex: 1, fontSize: '0.82rem' }}
+        >
+          {showTranslation ? <Eye size={15} /> : <EyeOff size={15} />}
+          {showTranslation ? t('artikel.hintMode') : t('artikel.profiMode')}
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={() => status === 'playing' && setIsPaused((p) => !p)}
+          title={isPaused ? t('artikel.resume') : t('artikel.pause')}
+          aria-label={isPaused ? t('artikel.resume') : t('artikel.pause')}
+        >
+          {isPaused ? <Play size={16} /> : <Pause size={16} />}
+        </button>
+        {status === 'feedback' && (
+          <button className="btn-primary" onClick={advanceAfterFeedback}>
+            {t('common.next')} <ArrowRight size={16} />
           </button>
         )}
       </div>

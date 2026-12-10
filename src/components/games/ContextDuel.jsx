@@ -407,8 +407,8 @@ export default function ContextDuel({ level, soundEnabled, onProgress, onRoundCo
         <div style={{ height: '100%', width: `${pct}%`, background: timerColor, transition: 'width 0.1s linear' }} />
       </div>
 
-      {/* Helper Controls Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+      {/* Helper Controls Bar (desktop only above card; mobile lives in bottom thumb zone) */}
+      <div className="desktop-only" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
         <button
           className="btn-ghost"
           onClick={handleUse5050}
@@ -585,18 +585,53 @@ export default function ContextDuel({ level, soundEnabled, onProgress, onRoundCo
           {selected !== null ? (
             <div
               className="glass-panel animate-pop"
-              style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}
+              style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 220, fontSize: '0.92rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.92rem' }}>
                 <Sparkles size={18} color={selected === current.answer ? '#34d399' : '#fb7185'} style={{ flexShrink: 0 }} />
                 <span>{pick(current, 'explanation')}</span>
               </div>
-              <button className="btn-primary" onClick={handleNext}>
-                {idx + 1 >= questions.length ? t('duel.finishRound') : t('duel.nextQuestion')} <ArrowRight size={17} />
-              </button>
+              <div className="thumb-bar" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn-ghost" onClick={() => speakGerman(fullSentence)}>
+                  <Volume2 size={16} color="#38bdf8" /> {t('common.speak')}
+                </button>
+                <button className="btn-primary" onClick={handleNext}>
+                  {idx + 1 >= questions.length ? t('duel.finishRound') : t('duel.nextQuestion')} <ArrowRight size={17} />
+                </button>
+              </div>
             </div>
           ) : (
-            <div style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>{t('duel.keyboardTip')}</div>
+            <>
+              <div className="thumb-bar mobile-only" style={{ justifyContent: 'space-between' }}>
+                <button
+                  className="btn-ghost"
+                  onClick={handleUse5050}
+                  disabled={isPaused || charges5050 <= 0 || hiddenOptions.length > 0}
+                  style={{ fontSize: '0.84rem', flex: 1 }}
+                >
+                  <Scissors size={15} color="#38bdf8" /> {t('duel.skill5050')} <span className="mono">({charges5050})</span>
+                </button>
+                <button
+                  className="btn-ghost"
+                  onClick={handleSpeakPrompt}
+                  disabled={isPaused}
+                  style={{ fontSize: '0.84rem', flex: 1 }}
+                >
+                  <Volume2 size={15} /> {t('common.listen')}
+                </button>
+                <button
+                  className="btn-ghost"
+                  onClick={() => setIsPaused((p) => !p)}
+                  title={isPaused ? t('common.resume') : t('common.pause')}
+                  aria-label={isPaused ? t('common.resume') : t('common.pause')}
+                >
+                  {isPaused ? <Play size={16} /> : <Pause size={16} />}
+                </button>
+              </div>
+              <div className="thumb-bar-hint" style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                {t('duel.keyboardTip')}
+              </div>
+            </>
           )}
         </>
       )}

@@ -104,10 +104,10 @@ export default function AuthModal({
         <button
           onClick={onClose}
           className="btn-ghost"
-          style={{ position: 'absolute', top: 14, right: 14, padding: '6px 8px' }}
+          style={{ position: 'absolute', top: 12, right: 12, minWidth: 44, minHeight: 44, padding: '8px' }}
           aria-label="Закрити"
         >
-          <X size={17} />
+          <X size={18} />
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>

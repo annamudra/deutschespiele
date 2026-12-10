@@ -811,7 +811,7 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
           {gameState === 'playing' && (
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost desktop-only"
               onClick={() => phase === 'choosing' && setIsPaused((p) => !p)}
               title={isPaused ? t('common.resume') : t('common.pause')}
               aria-label={isPaused ? t('common.resume') : t('common.pause')}
@@ -849,6 +849,7 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
 
           <button
             type="button"
+            className="desktop-only"
             onClick={() => setShowHint((prev) => !prev)}
             style={{
               display: 'inline-flex',
@@ -1117,6 +1118,7 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
 
       {/* Keyboard Hint */}
       <div
+        className="thumb-bar-hint desktop-only"
         style={{
           marginTop: 10,
           textAlign: 'center',
@@ -1126,6 +1128,34 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
       >
         {t('turm.controlsHint')}
       </div>
+
+      {gameState === 'playing' && !isPaused && (
+        <div className="thumb-bar mobile-only" style={{ marginTop: 12, justifyContent: 'space-between' }}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setShowHint((prev) => !prev)}
+            style={{
+              flex: 1,
+              fontSize: '0.84rem',
+              borderColor: 'rgba(251, 191, 36, 0.35)',
+              background: showHint ? 'rgba(251, 191, 36, 0.16)' : undefined,
+              color: '#fbbf24',
+            }}
+          >
+            <Lightbulb size={15} /> {t('common.hint')}
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => phase === 'choosing' && setIsPaused((p) => !p)}
+            title={isPaused ? t('common.resume') : t('common.pause')}
+            aria-label={isPaused ? t('common.resume') : t('common.pause')}
+          >
+            {isPaused ? <Play size={16} /> : <Pause size={16} />}
+          </button>
+        </div>
+      )}
 
       {/* Mistakes Review Card */}
       {(gameState === 'won' || gameState === 'gameover') && mistakes.length > 0 && (
@@ -1166,12 +1196,17 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
                   aria-label={t('common.speak')}
                   style={{
                     flexShrink: 0,
-                    padding: 8,
+                    minWidth: 44,
+                    minHeight: 44,
+                    padding: 10,
                     borderRadius: 10,
                     border: '1px solid rgba(45, 212, 191, 0.3)',
                     background: 'rgba(45, 212, 191, 0.1)',
                     color: '#2dd4bf',
                     cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
                   <Volume2 size={16} />
