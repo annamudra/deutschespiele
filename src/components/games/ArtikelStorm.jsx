@@ -594,22 +594,6 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
           </div>
         )}
 
-        {/* Danger line at bottom */}
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 94,
-            left: 20,
-            right: 20,
-            height: isDanger ? 2 : 1,
-            background: isDanger
-              ? 'linear-gradient(90deg, transparent, #fb7185, transparent)'
-              : 'linear-gradient(90deg, transparent, rgba(251, 113, 133, 0.4), transparent)',
-            boxShadow: isDanger ? '0 0 12px rgba(251, 113, 133, 0.65)' : 'none',
-            transition: 'all 0.2s ease',
-          }}
-        />
-
         {/* Floating Score */}
         {floatingPoints && (
           <div
@@ -741,6 +725,21 @@ export default function ArtikelStorm({ level, soundEnabled, onProgress, onRoundC
             </button>
           </div>
         )}
+
+        {/* Danger line above portals */}
+        <div
+          style={{
+            width: '100%',
+            marginBottom: 12,
+            height: isDanger ? 2 : 1,
+            background: isDanger
+              ? 'linear-gradient(90deg, transparent, #fb7185, transparent)'
+              : 'linear-gradient(90deg, transparent, rgba(251, 113, 133, 0.4), transparent)',
+            boxShadow: isDanger ? '0 0 12px rgba(251, 113, 133, 0.65)' : 'none',
+            transition: 'all 0.2s ease',
+            pointerEvents: 'none',
+          }}
+        />
 
         {/* 3 Portals */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, position: 'relative', zIndex: 15 }}>
