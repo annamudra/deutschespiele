@@ -51,7 +51,7 @@ export async function fetchCloudProgress(userId) {
   if (!supabase || !userId) return { data: null, error: null };
 
   const { data, error } = await supabase
-    .from('user_progress')
+    .from('deutschespiele_progress')
     .select('level, sprachkraft, mistakes, updated_at')
     .eq('user_id', userId)
     .maybeSingle();
@@ -63,7 +63,7 @@ export async function upsertCloudProgress(userId, { level, sprachkraft, mistakes
   const supabase = getSupabase();
   if (!supabase || !userId) return { error: null };
 
-  const { error } = await supabase.from('user_progress').upsert(
+  const { error } = await supabase.from('deutschespiele_progress').upsert(
     {
       user_id: userId,
       level,

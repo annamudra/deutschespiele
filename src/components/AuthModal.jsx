@@ -217,7 +217,7 @@ export default function AuthModal({
                 {syncStatus === 'syncing'
                   ? 'Синхронізація з хмарою...'
                   : syncStatus === 'error'
-                  ? 'Помилка синхронізації (перевір таблицю user_progress)'
+                  ? 'Помилка синхронізації (перевір таблицю deutschespiele_progress)'
                   : lastSyncedAt
                   ? `Синхронізовано о ${lastSyncedAt}`
                   : 'Підключено до хмари'}
