@@ -20,11 +20,15 @@ import {
   Shuffle,
   Gauge,
   CheckCircle2,
+  User,
+  Cloud,
 } from 'lucide-react';
 import { LEVELS } from './data/levels';
 import { useLanguage } from './i18n/useLanguage';
 import { stopSpeech, getSpeechRate, setSpeechRate } from './utils/sound';
 import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
+import { getSupabase, fetchCloudProgress, upsertCloudProgress } from './utils/supabaseClient';
+import AuthModal from './components/AuthModal';
 import {
   createEmptySprachkraft,
   applyAttempt,
@@ -115,6 +119,85 @@ export default function App() {
   });
   const [speechSlow, setSpeechSlow] = useState(() => getSpeechRate() <= 0.8);
   const statsPopoverRef = useRef(null);
+  const [user, setUser] = useState(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('idle'); // idle | syncing | synced | error
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const skipNextSyncRef = useRef(false);
+
+  const syncFromCloud = useCallback(async (u) => {
+    if (!u) return;
+    setSyncStatus('syncing');
+    const { data, error } = await fetchCloudProgress(u.id);
+    if (error) {
+      setSyncStatus('error');
+      return;
+    }
+
+    if (data && data.sprachkraft && (data.sprachkraft.attempts || 0) >= (sprachkraft.attempts || 0)) {
+      skipNextSyncRef.current = true;
+      setSprachkraft(data.sprachkraft);
+      if (Array.isArray(data.mistakes)) setMistakes(data.mistakes);
+      if (data.level && VALID_LEVELS.has(data.level)) setLevel(data.level);
+    } else {
+      await upsertCloudProgress(u.id, { level, sprachkraft, mistakes });
+    }
+    setSyncStatus('synced');
+    setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  }, [level, sprachkraft, mistakes]);
+
+  const handleSyncNow = useCallback(async () => {
+    if (!user) return;
+    setSyncStatus('syncing');
+    const { error } = await upsertCloudProgress(user.id, { level, sprachkraft, mistakes });
+    if (error) {
+      setSyncStatus('error');
+    } else {
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }
+  }, [user, level, sprachkraft, mistakes]);
+
+  useEffect(() => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => {
+      const sessionUser = data?.session?.user ?? null;
+      setUser(sessionUser);
+      if (sessionUser) syncFromCloud(sessionUser);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+    });
+
+    return () => {
+      listener?.subscription?.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSyncStatus('syncing');
+      const { error } = await upsertCloudProgress(user.id, { level, sprachkraft, mistakes });
+      if (error) {
+        setSyncStatus('error');
+      } else {
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [user, level, sprachkraft, mistakes]);
 
   useEffect(() => {
     safeSetItem('da_level', level);
@@ -640,6 +723,22 @@ export default function App() {
             >
               {soundEnabled ? <Volume2 size={17} color="#38bdf8" /> : <VolumeX size={17} color="#94a3b8" />}
             </button>
+
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setShowAuthModal(true)}
+              style={{
+                padding: '7px 12px',
+                fontSize: '0.82rem',
+                borderColor: user ? 'rgba(52, 211, 153, 0.45)' : undefined,
+                color: user ? '#34d399' : '#f8fafc',
+              }}
+              title={user ? user.email : 'Увійти для збереження прогресу'}
+            >
+              {user ? <Cloud size={15} /> : <User size={15} />}
+              <span>{user ? (user.email?.split('@')[0] || 'Профіль') : 'Увійти'}</span>
+            </button>
           </div>
         </header>
 
@@ -1105,6 +1204,19 @@ export default function App() {
           </main>
         )}
       </div>
+
+      <AuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        user={user}
+        syncStatus={syncStatus}
+        lastSyncedAt={lastSyncedAt}
+        onSyncNow={handleSyncNow}
+        onAuthChange={(nextUser) => {
+          setUser(nextUser);
+          if (nextUser) syncFromCloud(nextUser);
+        }}
+      />
     </div>
   );
 }
