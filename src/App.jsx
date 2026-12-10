@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   Zap,
   Layers,
@@ -195,6 +195,7 @@ export default function App() {
   });
   const [speechSlow, setSpeechSlow] = useState(() => getSpeechRate() <= 0.8);
   const statsPopoverRef = useRef(null);
+  const [statsPopoverLeft, setStatsPopoverLeft] = useState(0);
   const [user, setUser] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [syncStatus, setSyncStatus] = useState('idle'); // idle | syncing | synced | error
@@ -334,6 +335,35 @@ export default function App() {
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showStats]);
+
+  useLayoutEffect(() => {
+    if (!showStats || !statsPopoverRef.current) return;
+
+    const updatePosition = () => {
+      const anchor = statsPopoverRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const padding = 12;
+      const popoverWidth = Math.min(300, vw - padding * 2);
+
+      const rightAlignedLeft = rect.right - popoverWidth;
+      const clampedLeftAligned = Math.max(
+        padding,
+        Math.min(rect.left, vw - popoverWidth - padding)
+      );
+      const viewportLeft =
+        rightAlignedLeft >= padding && rect.left > vw / 2
+          ? rightAlignedLeft
+          : clampedLeftAligned;
+
+      setStatsPopoverLeft(Math.round(viewportLeft - rect.left));
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    return () => window.removeEventListener('resize', updatePosition);
   }, [showStats]);
 
   const handleExitGame = useCallback(() => {
@@ -564,9 +594,9 @@ export default function App() {
                   style={{
                     position: 'absolute',
                     top: 'calc(100% + 10px)',
-                    right: 0,
+                    left: statsPopoverLeft,
                     width: 300,
-                    maxWidth: 'calc(100vw - 32px)',
+                    maxWidth: 'calc(100vw - 24px)',
                     padding: 16,
                     zIndex: 120,
                     background: 'rgba(10, 15, 30, 0.96)',
