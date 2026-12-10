@@ -115,8 +115,8 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
         if (soundEnabled) playErrorSound();
       }
 
-      setDragX(isTimeout ? 0 : swipedRight ? 150 : -150);
-      setFeedback({ isCorrect, isTimeout, speedBonus, card: current });
+      setDragX(0);
+      setFeedback({ isCorrect, isTimeout, swipedRight, speedBonus, card: current });
     },
     [feedback, current, combo, mode, soundEnabled, onProgress, onMistake, level]
   );
@@ -182,7 +182,8 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
 
   const onPointerMove = (e) => {
     if (!isDragging || feedback || isPaused) return;
-    setDragX(e.clientX - startXRef.current);
+    const rawDelta = e.clientX - startXRef.current;
+    setDragX(Math.max(-140, Math.min(140, rawDelta)));
   };
 
   const onPointerUp = () => {
@@ -478,14 +479,26 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
       ) : (
         <>
           {/* Swipe Card Stage (with deck stack) */}
-          <div style={{ position: 'relative', minHeight: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
+          <div
+            style={{
+              position: 'relative',
+              minHeight: 250,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 18,
+              padding: '12px 4px',
+              overflow: 'hidden',
+              borderRadius: 22,
+            }}
+          >
             {/* Next card preview behind current */}
             {nextCard && (
               <div
                 className="glass-panel"
                 style={{
                   position: 'absolute',
-                  inset: 0,
+                  inset: '12px 4px',
                   minHeight: 220,
                   transform: 'scale(0.95) translateY(10px)',
                   opacity: 0.4,
@@ -537,68 +550,71 @@ export default function SwipeDuel({ level, soundEnabled, onProgress, onRoundComp
                 zIndex: 2,
               }}
             >
-              {/* Topic Badge */}
-              {current.topic && (
-                <span
-                  className="mono"
-                  style={{
-                    position: 'absolute',
-                    top: 14,
-                    padding: '3px 10px',
-                    borderRadius: 99,
-                    background: 'rgba(56, 189, 248, 0.12)',
-                    border: '1px solid rgba(56, 189, 248, 0.28)',
-                    color: '#38bdf8',
-                    fontSize: '0.74rem',
-                    fontWeight: 700,
-                    letterSpacing: '0.02em',
-                  }}
-                >
-                  {current.topic}
-                </span>
-              )}
+              {/* Top badge row (stamp + topic) */}
+              <div
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 12,
+                  minHeight: 28,
+                }}
+              >
+                {((!feedback && rightRatio > 0.15) || (feedback && !feedback.isTimeout && feedback.swipedRight)) && (
+                  <span
+                    className="mono"
+                    style={{
+                      padding: '3px 10px',
+                      border: '2px solid #34d399',
+                      borderRadius: 9,
+                      color: '#34d399',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      opacity: feedback ? 1 : rightRatio,
+                    }}
+                  >
+                    {t('swipe.stampTrue')}
+                  </span>
+                )}
+                {((!feedback && leftRatio > 0.15) || (feedback && !feedback.isTimeout && !feedback.swipedRight)) && (
+                  <span
+                    className="mono"
+                    style={{
+                      padding: '3px 10px',
+                      border: '2px solid #fb7185',
+                      borderRadius: 9,
+                      color: '#fb7185',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      opacity: feedback ? 1 : leftRatio,
+                    }}
+                  >
+                    {t('swipe.stampFake')}
+                  </span>
+                )}
+                {current.topic && (
+                  <span
+                    className="mono"
+                    style={{
+                      padding: '3px 10px',
+                      borderRadius: 99,
+                      background: 'rgba(56, 189, 248, 0.12)',
+                      border: '1px solid rgba(56, 189, 248, 0.28)',
+                      color: '#38bdf8',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    {current.topic}
+                  </span>
+                )}
+              </div>
 
-              {/* Stamps */}
-              {rightRatio > 0.15 && (
-                <div
-                  className="mono"
-                  style={{
-                    position: 'absolute',
-                    top: 16,
-                    left: 18,
-                    padding: '4px 12px',
-                    border: '2px solid #34d399',
-                    borderRadius: 10,
-                    color: '#34d399',
-                    fontWeight: 800,
-                    opacity: rightRatio,
-                    transform: 'rotate(-8deg)',
-                  }}
-                >
-                  {t('swipe.stampTrue')}
-                </div>
-              )}
-              {leftRatio > 0.15 && (
-                <div
-                  className="mono"
-                  style={{
-                    position: 'absolute',
-                    top: 16,
-                    right: 18,
-                    padding: '4px 12px',
-                    border: '2px solid #fb7185',
-                    borderRadius: 10,
-                    color: '#fb7185',
-                    fontWeight: 800,
-                    opacity: leftRatio,
-                    transform: 'rotate(8deg)',
-                  }}
-                >
-                  {t('swipe.stampFake')}
-                </div>
-              )}
-
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, lineHeight: 1.45, maxWidth: 480, marginTop: 10 }}>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, lineHeight: 1.45, maxWidth: 480 }}>
                 «{current.text}»
               </div>
 
