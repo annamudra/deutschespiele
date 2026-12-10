@@ -884,9 +884,10 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
 
       {/* Stage: Tower Canvas + 3 Static Floor Platforms */}
       <div
-        className="glass-panel"
+        className="glass-panel turm-stage"
         style={{
           position: 'relative',
+          display: 'grid',
           overflow: 'hidden',
           padding: 0,
           borderRadius: 18,
@@ -896,6 +897,8 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
         <canvas
           ref={canvasRef}
           style={{
+            gridArea: '1 / 1',
+            alignSelf: 'center',
             display: 'block',
             width: '100%',
             height: 'auto',
@@ -987,9 +990,10 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
         {/* Pause Overlay */}
         {gameState === 'playing' && isPaused && (
           <div
+            className="turm-overlay"
             style={{
-              position: 'absolute',
-              inset: 0,
+              gridArea: '1 / 1',
+              position: 'relative',
               background: 'rgba(7, 11, 26, 0.9)',
               backdropFilter: 'blur(8px)',
               display: 'flex',
@@ -1015,9 +1019,10 @@ export default function NeonTurm({ level, soundEnabled, onProgress, onRoundCompl
         {/* Ready / Won / GameOver Overlay */}
         {gameState !== 'playing' && (
           <div
+            className="turm-overlay"
             style={{
-              position: 'absolute',
-              inset: 0,
+              gridArea: '1 / 1',
+              position: 'relative',
               background: 'rgba(7, 11, 26, 0.84)',
               backdropFilter: 'blur(6px)',
               display: 'flex',

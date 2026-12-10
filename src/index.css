@@ -230,6 +230,16 @@ button:focus-visible,
     gap: 8px;
   }
 
+  .turm-platforms-grid button {
+    min-height: 54px !important;
+    padding: 8px 6px !important;
+    font-size: 0.82rem !important;
+  }
+
+  .turm-overlay {
+    padding: 20px 16px !important;
+  }
+
   .snake-board-grid {
     grid-template-rows: repeat(9, 30px);
   }
