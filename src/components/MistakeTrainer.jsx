@@ -8,10 +8,29 @@ import {
   Eye,
   Trash2,
   ArrowLeft,
+  Clock,
 } from 'lucide-react';
-import { MASTERY_STREAK, getMistakesForScope } from '../utils/mistakeBank';
+import {
+  MASTERY_STREAK,
+  getMistakesForScope,
+  getDueMistakesForScope,
+  getNextReviewTime,
+  getSrsIntervalKey,
+} from '../utils/mistakeBank';
 import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../utils/sound';
 import { useLanguage } from '../i18n/useLanguage';
+
+function formatRelativeTime(targetTs, now, t) {
+  if (!targetTs) return t('mistakes.nextSoon');
+  const diffMs = Math.max(0, targetTs - now);
+  const mins = Math.ceil(diffMs / 60000);
+  if (mins <= 1) return t('mistakes.nextSoon');
+  if (mins < 60) return t('mistakes.nextInMinutes', { count: mins });
+  const hours = Math.ceil(mins / 60);
+  if (hours < 24) return t('mistakes.nextInHours', { count: hours });
+  const days = Math.ceil(hours / 24);
+  return t('mistakes.nextInDays', { count: days });
+}
 
 export default function MistakeTrainer({
   level,
@@ -25,6 +44,8 @@ export default function MistakeTrainer({
 }) {
   const { t, pick } = useLanguage();
   const [scope, setScope] = useState(level); // level | 'ALL'
+  const [queueMode, setQueueMode] = useState('due'); // 'due' | 'all'
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [revealed, setRevealed] = useState(false);
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [sessionMastered, setSessionMastered] = useState(0);
@@ -35,8 +56,17 @@ export default function MistakeTrainer({
     return () => stopSpeech();
   }, []);
 
-  const queue = useMemo(() => getMistakesForScope(mistakes, scope), [mistakes, scope]);
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const allQueue = useMemo(() => getMistakesForScope(mistakes, scope, nowTick), [mistakes, scope, nowTick]);
+  const dueQueue = useMemo(() => getDueMistakesForScope(mistakes, scope, nowTick), [mistakes, scope, nowTick]);
+  const queue = queueMode === 'due' ? dueQueue : allQueue;
   const current = queue[0] || null;
+
+  const nextReviewTs = useMemo(() => getNextReviewTime(mistakes, scope, nowTick), [mistakes, scope, nowTick]);
 
   const handleReveal = useCallback(() => {
     if (!current || revealed) return;
@@ -50,14 +80,20 @@ export default function MistakeTrainer({
     (remembered) => {
       if (!current || !revealed) return;
       stopSpeech();
-      const willMaster = remembered && current.streak + 1 >= MASTERY_STREAK;
+      const nextStreak = remembered ? current.streak + 1 : 0;
+      const willMaster = remembered && nextStreak >= MASTERY_STREAK;
       onReview(current.id, remembered);
+      setNowTick(Date.now());
       setSessionReviewed((c) => c + 1);
       if (willMaster) {
         setSessionMastered((c) => c + 1);
         setLastBanner({ type: 'mastered', text: t('mistakes.masteredToast', { answer: current.answer }) });
       } else if (remembered) {
-        setLastBanner({ type: 'progress', text: t('mistakes.stepToast') });
+        const intervalKey = getSrsIntervalKey(nextStreak);
+        setLastBanner({
+          type: 'progress',
+          text: t('mistakes.stepToast', { interval: t(`mistakes.${intervalKey}`) }),
+        });
       } else {
         setLastBanner({ type: 'again', text: t('mistakes.againToast') });
       }
@@ -112,106 +148,158 @@ export default function MistakeTrainer({
 
   return (
     <div style={{ maxWidth: 700, margin: '0 auto' }}>
-      {/* Scope & Stats Bar */}
+      {/* Scope & SRS Queue Bar */}
       <div
         className="glass-panel"
         style={{
           padding: '14px 18px',
           marginBottom: 18,
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
+          flexDirection: 'column',
           gap: 12,
         }}
       >
-        <div style={{ display: 'inline-flex', gap: 6, background: 'rgba(10, 15, 30, 0.65)', padding: 4, borderRadius: 12, border: '1px solid var(--border-subtle)' }}>
-          <button
-            type="button"
-            onClick={() => {
-              setScope(level);
-              setRevealed(false);
-              setConfirmClear(false);
-            }}
-            style={{
-              padding: '6px 12px',
-              borderRadius: 9,
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: 700,
-              fontSize: '0.82rem',
-              background: scope === level ? '#fb7185' : 'transparent',
-              color: scope === level ? '#08101e' : 'var(--text-muted)',
-            }}
-          >
-            {level} ({levelCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setScope('ALL');
-              setRevealed(false);
-              setConfirmClear(false);
-            }}
-            style={{
-              padding: '6px 12px',
-              borderRadius: 9,
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: 700,
-              fontSize: '0.82rem',
-              background: scope === 'ALL' ? '#38bdf8' : 'transparent',
-              color: scope === 'ALL' ? '#08101e' : 'var(--text-muted)',
-            }}
-          >
-            {t('mistakes.allLevels')} ({mistakes.length})
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-          <span>
-            {t('mistakes.reviewed')}: <strong className="mono" style={{ color: '#f8fafc' }}>{sessionReviewed}</strong>
-          </span>
-          <span>·</span>
-          <span>
-            {t('mistakes.mastered')}: <strong className="mono" style={{ color: '#34d399' }}>{sessionMastered}</strong>
-          </span>
-          {queue.length > 0 && !confirmClear && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'inline-flex', gap: 6, background: 'rgba(10, 15, 30, 0.65)', padding: 4, borderRadius: 12, border: '1px solid var(--border-subtle)' }}>
             <button
               type="button"
-              className="btn-ghost"
-              onClick={() => setConfirmClear(true)}
-              style={{ padding: '5px 9px', fontSize: '0.76rem' }}
-              title={t('mistakes.clearBtn')}
+              onClick={() => {
+                setScope(level);
+                setRevealed(false);
+                setConfirmClear(false);
+              }}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 9,
+                border: 'none',
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                background: scope === level ? '#fb7185' : 'transparent',
+                color: scope === level ? '#08101e' : 'var(--text-muted)',
+              }}
             >
-              <Trash2 size={13} />
+              {level} ({levelCount})
             </button>
-          )}
-          {confirmClear && (
-            <div style={{ display: 'inline-flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setScope('ALL');
+                setRevealed(false);
+                setConfirmClear(false);
+              }}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 9,
+                border: 'none',
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                background: scope === 'ALL' ? '#38bdf8' : 'transparent',
+                color: scope === 'ALL' ? '#08101e' : 'var(--text-muted)',
+              }}
+            >
+              {t('mistakes.allLevels')} ({mistakes.length})
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+            <span>
+              {t('mistakes.reviewed')}: <strong className="mono" style={{ color: '#f8fafc' }}>{sessionReviewed}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              {t('mistakes.mastered')}: <strong className="mono" style={{ color: '#34d399' }}>{sessionMastered}</strong>
+            </span>
+            {allQueue.length > 0 && !confirmClear && (
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => {
-                  onClearScope(scope === 'ALL' ? null : level);
-                  setConfirmClear(false);
-                  setRevealed(false);
-                }}
-                style={{ padding: '4px 9px', fontSize: '0.75rem', borderColor: '#fb7185', color: '#fb7185' }}
+                onClick={() => setConfirmClear(true)}
+                style={{ padding: '5px 9px', fontSize: '0.76rem' }}
+                title={t('mistakes.clearBtn')}
               >
-                {t('nav.confirmResetYes')}
+                <Trash2 size={13} />
               </button>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setConfirmClear(false)}
-                style={{ padding: '4px 9px', fontSize: '0.75rem' }}
-              >
-                {t('nav.confirmResetNo')}
-              </button>
-            </div>
-          )}
+            )}
+            {confirmClear && (
+              <div style={{ display: 'inline-flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    onClearScope(scope === 'ALL' ? null : level);
+                    setConfirmClear(false);
+                    setRevealed(false);
+                  }}
+                  style={{ padding: '4px 9px', fontSize: '0.75rem', borderColor: '#fb7185', color: '#fb7185' }}
+                >
+                  {t('nav.confirmResetYes')}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setConfirmClear(false)}
+                  style={{ padding: '4px 9px', fontSize: '0.75rem' }}
+                >
+                  {t('nav.confirmResetNo')}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* SRS Filter: Due vs All */}
+        {allQueue.length > 0 && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setQueueMode('due');
+                setRevealed(false);
+              }}
+              style={{
+                padding: '5px 11px',
+                borderRadius: 10,
+                border: `1px solid ${queueMode === 'due' ? 'rgba(52, 211, 153, 0.5)' : 'var(--border-subtle)'}`,
+                background: queueMode === 'due' ? 'rgba(52, 211, 153, 0.14)' : 'transparent',
+                color: queueMode === 'due' ? '#6ee7b7' : 'var(--text-muted)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {t('mistakes.dueTab', { count: dueQueue.length })}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQueueMode('all');
+                setRevealed(false);
+              }}
+              style={{
+                padding: '5px 11px',
+                borderRadius: 10,
+                border: `1px solid ${queueMode === 'all' ? 'rgba(56, 189, 248, 0.5)' : 'var(--border-subtle)'}`,
+                background: queueMode === 'all' ? 'rgba(56, 189, 248, 0.14)' : 'transparent',
+                color: queueMode === 'all' ? '#7dd3fc' : 'var(--text-muted)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {t('mistakes.allQueueTab', { count: allQueue.length })}
+            </button>
+          </div>
+        )}
       </div>
 
       {lastBanner && (
@@ -249,33 +337,70 @@ export default function MistakeTrainer({
         </div>
       )}
 
-      {/* Empty State */}
+      {/* Empty States: All empty vs All due finished */}
       {!current ? (
-        <div className="glass-panel animate-pop" style={{ padding: '42px 26px', textAlign: 'center' }}>
-          <div
-            style={{
-              width: 58,
-              height: 58,
-              borderRadius: 18,
-              margin: '0 auto 14px',
-              background: 'rgba(52, 211, 153, 0.16)',
-              border: '1px solid rgba(52, 211, 153, 0.4)',
-              color: '#34d399',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <BookOpenCheck size={28} />
+        allQueue.length > 0 && queueMode === 'due' ? (
+          <div className="glass-panel animate-pop" style={{ padding: '40px 26px', textAlign: 'center' }}>
+            <div
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 18,
+                margin: '0 auto 14px',
+                background: 'rgba(56, 189, 248, 0.16)',
+                border: '1px solid rgba(56, 189, 248, 0.4)',
+                color: '#38bdf8',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Clock size={28} />
+            </div>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.32rem' }}>{t('mistakes.noDueTitle')}</h3>
+            <p style={{ margin: '0 auto 22px', maxWidth: 480, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+              {t('mistakes.noDueDesc', { next: formatRelativeTime(nextReviewTs, nowTick, t) })}
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setQueueMode('all')}
+              >
+                <Sparkles size={16} /> {t('mistakes.practiceAheadBtn', { count: allQueue.length })}
+              </button>
+              <button type="button" className="btn-ghost" onClick={onBack}>
+                <ArrowLeft size={16} /> {t('nav.allGames')}
+              </button>
+            </div>
           </div>
-          <h3 style={{ margin: '0 0 8px', fontSize: '1.35rem' }}>{t('mistakes.emptyTitle')}</h3>
-          <p style={{ margin: '0 auto 22px', maxWidth: 460, color: 'var(--text-muted)', lineHeight: 1.55 }}>
-            {t('mistakes.emptyDesc')}
-          </p>
-          <button type="button" className="btn-primary" onClick={onBack}>
-            <ArrowLeft size={16} /> {t('nav.allGames')}
-          </button>
-        </div>
+        ) : (
+          <div className="glass-panel animate-pop" style={{ padding: '42px 26px', textAlign: 'center' }}>
+            <div
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 18,
+                margin: '0 auto 14px',
+                background: 'rgba(52, 211, 153, 0.16)',
+                border: '1px solid rgba(52, 211, 153, 0.4)',
+                color: '#34d399',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <BookOpenCheck size={28} />
+            </div>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.35rem' }}>{t('mistakes.emptyTitle')}</h3>
+            <p style={{ margin: '0 auto 22px', maxWidth: 460, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+              {t('mistakes.emptyDesc')}
+            </p>
+            <button type="button" className="btn-primary" onClick={onBack}>
+              <ArrowLeft size={16} /> {t('nav.allGames')}
+            </button>
+          </div>
+        )
       ) : (
         /* Active Review Card */
         <div

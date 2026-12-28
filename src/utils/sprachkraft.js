@@ -5,6 +5,7 @@ const LEGACY_XP_KEY = 'da_xp';
 const VALID_LEVELS = ['B1', 'B2', 'C1'];
 
 export const DAILY_GOAL_DEFAULT = 25;
+export const DAILY_GOAL_OPTIONS = [15, 25, 50];
 
 export const SPRACHKRAFT_RANKS = [
   {
@@ -108,6 +109,9 @@ function normalizeByGameByLevel(raw) {
 
 function normalizeDaily(rawDaily) {
   const goal = Math.max(5, Number(rawDaily?.goal) || DAILY_GOAL_DEFAULT);
+  const completedMixKeys = Array.isArray(rawDaily?.completedMixKeys)
+    ? [...new Set(rawDaily.completedMixKeys.filter((k) => typeof k === 'string'))].slice(-30)
+    : [];
   return {
     date: typeof rawDaily?.date === 'string' ? rawDaily.date : null,
     todayCorrect: Math.max(0, Number(rawDaily?.todayCorrect) || 0),
@@ -116,6 +120,7 @@ function normalizeDaily(rawDaily) {
     streak: Math.max(0, Number(rawDaily?.streak) || 0),
     bestStreak: Math.max(0, Number(rawDaily?.bestStreak) || 0),
     lastActiveDate: typeof rawDaily?.lastActiveDate === 'string' ? rawDaily.lastActiveDate : null,
+    completedMixKeys,
   };
 }
 
@@ -208,6 +213,46 @@ function advanceDailyOnActivity(rawDaily, { todayKey, addCorrect = 0, addRounds 
     bestStreak,
     lastActiveDate,
   };
+}
+
+/**
+ * Змінює денну ціль користувача (наприклад, 15 / 25 / 50).
+ */
+export function setDailyGoal(prev, goal) {
+  const normalizedGoal = Math.max(5, Math.min(200, Math.round(Number(goal) || DAILY_GOAL_DEFAULT)));
+  return {
+    ...prev,
+    daily: {
+      ...normalizeDaily(prev?.daily),
+      goal: normalizedGoal,
+    },
+  };
+}
+
+/**
+ * Позначає сьогоднішній «Мікс дня» виконаним для обраного рівня.
+ */
+export function markDailyMixCompleted(prev, level, todayKey = getLocalDateKey()) {
+  const curDaily = normalizeDaily(prev?.daily);
+  const key = `${todayKey}:${level}`;
+  const keys = curDaily.completedMixKeys.includes(key)
+    ? curDaily.completedMixKeys
+    : [...curDaily.completedMixKeys, key].slice(-30);
+  return {
+    ...prev,
+    daily: {
+      ...curDaily,
+      completedMixKeys: keys,
+    },
+  };
+}
+
+/**
+ * Перевіряє, чи виконано сьогоднішній «Мікс дня» для обраного рівня.
+ */
+export function isDailyMixCompletedToday(stats, level, todayKey = getLocalDateKey()) {
+  const curDaily = normalizeDaily(stats?.daily);
+  return curDaily.completedMixKeys.includes(`${todayKey}:${level}`);
 }
 
 /**
@@ -329,6 +374,45 @@ export function getGameStats(stats, gameId, level = null) {
 }
 
 /**
+ * Підбирає 1 рекомендовану гру на обраному рівні:
+ * спершу шукає гру з найнижчою точністю (< 85%, мін. 3 спроби), інакше — ще не зіграну гру.
+ */
+export function getRecommendedGame(stats, gameIds, level) {
+  if (!Array.isArray(gameIds) || gameIds.length === 0) return null;
+
+  let weakest = null;
+  let firstUnplayed = null;
+
+  for (const id of gameIds) {
+    const gStats = getGameStats(stats, id, level);
+    if (!gStats) {
+      if (!firstUnplayed) firstUnplayed = id;
+      continue;
+    }
+    if (gStats.attempts >= 3 && gStats.accuracy !== null && gStats.accuracy < 85) {
+      if (!weakest || gStats.accuracy < weakest.accuracy) {
+        weakest = { gameId: id, reason: 'weak', accuracy: gStats.accuracy };
+      }
+    }
+  }
+
+  if (weakest) return weakest;
+  if (firstUnplayed) return { gameId: firstUnplayed, reason: 'new', accuracy: null };
+
+  // Якщо всі зіграні з високою точністю — беремо найнижчу точність із усіх
+  let fallback = null;
+  for (const id of gameIds) {
+    const gStats = getGameStats(stats, id, level);
+    if (gStats && gStats.accuracy !== null) {
+      if (!fallback || gStats.accuracy < fallback.accuracy) {
+        fallback = { gameId: id, reason: 'weak', accuracy: gStats.accuracy };
+      }
+    }
+  }
+  return fallback;
+}
+
+/**
  * Повертає метадані денної цілі та активної серії днів.
  */
 export function getDailyMeta(stats, todayKey = getLocalDateKey()) {
@@ -352,6 +436,7 @@ export function getDailyMeta(stats, todayKey = getLocalDateKey()) {
     streak: activeStreak,
     bestStreak: daily.bestStreak,
     practicedToday,
+    completedMixKeys: daily.completedMixKeys,
   };
 }
 

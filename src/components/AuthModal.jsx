@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, Cloud, LogIn, UserPlus, LogOut, RefreshCw, KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
 import {
   getSupabase,
@@ -7,6 +7,7 @@ import {
   saveSupabaseConfig,
   clearSupabaseConfig,
 } from '../utils/supabaseClient';
+import { useLanguage } from '../i18n/useLanguage';
 
 export default function AuthModal({
   isOpen,
@@ -17,6 +18,7 @@ export default function AuthModal({
   onSyncNow,
   onAuthChange,
 }) {
+  const { t } = useLanguage();
   const [configured, setConfigured] = useState(isSupabaseConfigured);
   const initialConfig = getSupabaseConfig();
   const [urlInput, setUrlInput] = useState(initialConfig.url);
@@ -28,22 +30,34 @@ export default function AuthModal({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null); // { type: 'ok' | 'err', text: string }
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSaveConfig = (e) => {
     e.preventDefault();
     if (!urlInput.trim().startsWith('http') || keyInput.trim().length < 20) {
-      setMessage({ type: 'err', text: 'Введи коректний Supabase URL та Anon Key.' });
+      setMessage({ type: 'err', text: t('auth.configInvalid') });
       return;
     }
     saveSupabaseConfig(urlInput, keyInput);
     setConfigured(true);
-    setMessage({ type: 'ok', text: 'Supabase підключено! Тепер можеш увійти або зареєструватися.' });
+    setMessage({ type: 'ok', text: t('auth.configSaved') });
   };
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
-    const supabase = getSupabase();
+    const supabase = await getSupabase();
     if (!supabase) return;
 
     setLoading(true);
@@ -53,40 +67,43 @@ export default function AuthModal({
         const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
         if (error) throw error;
         if (data?.user && !data?.session) {
-          setMessage({ type: 'ok', text: 'Перевір пошту та підтвердь реєстрацію, а потім увійди.' });
+          setMessage({ type: 'ok', text: t('auth.confirmEmailMsg') });
         } else {
-          setMessage({ type: 'ok', text: 'Акаунт створено! Прогрес синхронізується.' });
+          setMessage({ type: 'ok', text: t('auth.signupSuccess') });
           onAuthChange?.(data?.user ?? null);
         }
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
-        setMessage({ type: 'ok', text: 'Вхід успішний!' });
+        setMessage({ type: 'ok', text: t('auth.loginSuccess') });
         onAuthChange?.(data?.user ?? null);
       }
     } catch (err) {
-      setMessage({ type: 'err', text: err?.message || 'Помилка авторизації.' });
+      setMessage({ type: 'err', text: err?.message || t('auth.authError') });
     } finally {
       setLoading(false);
     }
   };
 
   const handleSignOut = async () => {
-    const supabase = getSupabase();
+    const supabase = await getSupabase();
     if (!supabase) return;
     setLoading(true);
     await supabase.auth.signOut();
     onAuthChange?.(null);
     setLoading(false);
-    setMessage({ type: 'ok', text: 'Ти вийшла з акаунту. Локальний прогрес збережено.' });
+    setMessage({ type: 'ok', text: t('auth.signedOutMsg') });
   };
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('auth.title')}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 100,
+        zIndex: 160,
         background: 'rgba(6, 10, 22, 0.78)',
         backdropFilter: 'blur(8px)',
         display: 'flex',
@@ -102,10 +119,11 @@ export default function AuthModal({
         onClick={(e) => e.stopPropagation()}
       >
         <button
+          type="button"
           onClick={onClose}
           className="btn-ghost"
           style={{ position: 'absolute', top: 12, right: 12, minWidth: 44, minHeight: 44, padding: '8px' }}
-          aria-label="Закрити"
+          aria-label={t('auth.close')}
         >
           <X size={18} />
         </button>
@@ -127,9 +145,9 @@ export default function AuthModal({
             <Cloud size={20} />
           </div>
           <div>
-            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Хмарний профіль</h3>
+            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>{t('auth.title')}</h3>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Синхронізація XP, рівнів та Книги помилок
+              {t('auth.subtitle')}
             </div>
           </div>
         </div>
@@ -157,10 +175,10 @@ export default function AuthModal({
         {!configured ? (
           <form onSubmit={handleSaveConfig} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Підключи свій проєкт <strong>Supabase</strong> (URL + публічний Anon Key), щоб увімкнути вхід і хмарне збереження прогресу.
+              {t('auth.configPrompt')}
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.82rem', fontWeight: 600 }}>
-              Project URL
+              {t('auth.projectUrl')}
               <input
                 type="url"
                 required
@@ -178,7 +196,7 @@ export default function AuthModal({
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.82rem', fontWeight: 600 }}>
-              Anon Public Key
+              {t('auth.anonKey')}
               <input
                 type="text"
                 required
@@ -196,7 +214,7 @@ export default function AuthModal({
               />
             </label>
             <button type="submit" className="btn-primary" style={{ marginTop: 4 }}>
-              <KeyRound size={16} /> Підключити Supabase
+              <KeyRound size={16} /> {t('auth.connectBtn')}
             </button>
           </form>
         ) : user ? (
@@ -209,27 +227,35 @@ export default function AuthModal({
                 border: '1px solid var(--border-subtle)',
               }}
             >
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 4 }}>Увійшла як</div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                {t('auth.signedInAs')}
+              </div>
               <div style={{ fontWeight: 700, fontSize: '1rem', color: '#f8fafc', wordBreak: 'break-all' }}>
                 {user.email}
               </div>
               <div style={{ fontSize: '0.8rem', color: syncStatus === 'error' ? '#fb7185' : '#34d399', marginTop: 6 }}>
                 {syncStatus === 'syncing'
-                  ? 'Синхронізація з хмарою...'
+                  ? t('auth.syncing')
                   : syncStatus === 'error'
-                  ? 'Помилка синхронізації (перевір таблицю deutschespiele_progress)'
+                  ? t('auth.syncError')
                   : lastSyncedAt
-                  ? `Синхронізовано о ${lastSyncedAt}`
-                  : 'Підключено до хмари'}
+                  ? t('auth.syncedAt', { time: lastSyncedAt })
+                  : t('auth.connected')}
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 10 }}>
-              <button className="btn-primary" onClick={onSyncNow} disabled={syncStatus === 'syncing'} style={{ flex: 1 }}>
-                <RefreshCw size={16} /> Синхронізувати
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={onSyncNow}
+                disabled={syncStatus === 'syncing'}
+                style={{ flex: 1 }}
+              >
+                <RefreshCw size={16} /> {t('auth.syncNow')}
               </button>
-              <button className="btn-ghost" onClick={handleSignOut} disabled={loading}>
-                <LogOut size={16} /> Вийти
+              <button type="button" className="btn-ghost" onClick={handleSignOut} disabled={loading}>
+                <LogOut size={16} /> {t('auth.signOut')}
               </button>
             </div>
           </div>
@@ -260,7 +286,7 @@ export default function AuthModal({
                   color: mode === 'login' ? '#06101f' : 'var(--text-muted)',
                 }}
               >
-                Увійти
+                {t('auth.tabLogin')}
               </button>
               <button
                 type="button"
@@ -276,13 +302,13 @@ export default function AuthModal({
                   color: mode === 'signup' ? '#06101f' : 'var(--text-muted)',
                 }}
               >
-                Реєстрація
+                {t('auth.tabSignup')}
               </button>
             </div>
 
             <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.82rem', fontWeight: 600 }}>
-                Email
+                {t('auth.emailLabel')}
                 <input
                   type="email"
                   required
@@ -301,7 +327,7 @@ export default function AuthModal({
               </label>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.82rem', fontWeight: 600 }}>
-                Пароль (мін. 6 символів)
+                {t('auth.passwordLabel')}
                 <input
                   type="password"
                   required
@@ -322,7 +348,7 @@ export default function AuthModal({
 
               <button type="submit" className="btn-primary" disabled={loading} style={{ marginTop: 4 }}>
                 {mode === 'login' ? <LogIn size={17} /> : <UserPlus size={17} />}
-                {loading ? 'Зачекай...' : mode === 'login' ? 'Увійти' : 'Створити акаунт'}
+                {loading ? t('auth.waitBtn') : mode === 'login' ? t('auth.loginBtn') : t('auth.signupBtn')}
               </button>
             </form>
 
@@ -340,7 +366,7 @@ export default function AuthModal({
                   textDecoration: 'underline',
                 }}
               >
-                Змінити ключі Supabase
+                {t('auth.changeKeys')}
               </button>
             )}
           </div>

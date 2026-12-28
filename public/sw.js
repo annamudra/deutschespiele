@@ -1,11 +1,22 @@
-const CACHE_NAME = 'deutscharena-v1';
-const CORE_ASSETS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'deutscharena-v2';
+const CORE_PATHS = [
+  './',
+  './index.html',
+  './favicon.svg',
+  './icon-180.png',
+  './icon-192.png',
+  './manifest.webmanifest',
+];
+
+function resolveScopedUrl(relPath) {
+  return new URL(relPath, self.registration.scope).href;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS))
+      .then((cache) => cache.addAll(CORE_PATHS.map(resolveScopedUrl)))
       .then(() => self.skipWaiting())
   );
 });
@@ -28,21 +39,25 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  const indexUrl = resolveScopedUrl('./index.html');
+
   // Navigation requests: network-first with offline fallback to cached shell
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(indexUrl, copy));
+          }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(indexUrl))
     );
     return;
   }
 
-  // Static same-origin assets: cache-first, then network + background update
+  // Static same-origin assets: cache-first with background revalidation
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

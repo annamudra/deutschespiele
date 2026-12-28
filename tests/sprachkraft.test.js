@@ -5,6 +5,10 @@ import {
   createEmptySprachkraft,
   applyAttempt,
   recordGameRound,
+  setDailyGoal,
+  markDailyMixCompleted,
+  isDailyMixCompletedToday,
+  getRecommendedGame,
   getGameStats,
   getDailyMeta,
   getSprachkraftMeta,
@@ -72,5 +76,26 @@ describe('sprachkraft: статистика по рівнях, денна ціл
     assert.equal(meta.daily.todayCorrect, 0);
     assert.equal(meta.daily.streak, 0);
     assert.equal(getGameStats(legacyState, 'swipe').bestScore, 220);
+  });
+
+  it('підтримує зміну денної цілі, відмітку Міксу дня та підбір рекомендованої гри', () => {
+    let state = createEmptySprachkraft();
+    state = setDailyGoal(state, 50);
+    assert.equal(getDailyMeta(state, '2026-12-16').goal, 50);
+
+    assert.equal(isDailyMixCompletedToday(state, 'B1', '2026-12-16'), false);
+    state = markDailyMixCompleted(state, 'B1', '2026-12-16');
+    assert.equal(isDailyMixCompletedToday(state, 'B1', '2026-12-16'), true);
+    assert.equal(isDailyMixCompletedToday(state, 'B2', '2026-12-16'), false);
+
+    // 3 спроби з точністю 33% у kasus -> має рекомендувати kasus як слабку гру
+    state = applyAttempt(state, { correct: true, points: 20, level: 'B1', gameId: 'kasus', todayKey: '2026-12-16' });
+    state = applyAttempt(state, { correct: false, points: 0, level: 'B1', gameId: 'kasus', todayKey: '2026-12-16' });
+    state = applyAttempt(state, { correct: false, points: 0, level: 'B1', gameId: 'kasus', todayKey: '2026-12-16' });
+
+    const rec = getRecommendedGame(state, ['swipe', 'kasus', 'artikel'], 'B1');
+    assert.equal(rec.gameId, 'kasus');
+    assert.equal(rec.reason, 'weak');
+    assert.equal(rec.accuracy, 33);
   });
 });

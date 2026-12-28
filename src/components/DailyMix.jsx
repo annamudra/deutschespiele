@@ -11,18 +11,15 @@ import {
   Flame,
   ArrowLeftRight,
   ChevronsUp,
+  Scale,
+  Stethoscope,
+  Atom,
+  Calendar,
 } from 'lucide-react';
-import { ARTIKEL_WORDS } from '../data/artikel';
-import { CONTEXT_QUESTIONS } from '../data/context';
-import { SWIPE_CARDS } from '../data/swipe';
-import { STIL_SWITCH_ITEMS } from '../data/stil';
-import { RUNNER_ITEMS } from '../data/turm';
-import { shuffle } from '../utils/shuffle';
+import { buildDailyMixDeck, STAGE_SIZE } from '../utils/dailyMixDeck';
+import { getLocalDateKey } from '../utils/sprachkraft';
 import { playSuccessSound, playErrorSound, playVictorySound, speakGerman, stopSpeech } from '../utils/sound';
 import { useLanguage } from '../i18n/useLanguage';
-
-const STAGE_SIZE = 3;
-const STAGE_TYPES = ['artikel', 'context', 'swipe', 'stil', 'turm'];
 
 const STAGE_META = {
   artikel: { labelKey: 'mix.stageArtikel', icon: Target, color: '#38bdf8' },
@@ -30,72 +27,51 @@ const STAGE_META = {
   swipe: { labelKey: 'mix.stageSwipe', icon: Flame, color: '#fb923c' },
   stil: { labelKey: 'mix.stageStil', icon: ArrowLeftRight, color: '#e879f9' },
   turm: { labelKey: 'mix.stageTurm', icon: ChevronsUp, color: '#2dd4bf' },
+  kasus: { labelKey: 'mix.stageKasus', icon: Scale, color: '#818cf8' },
+  chirurg: { labelKey: 'mix.stageChirurg', icon: Stethoscope, color: '#fb7185' },
+  prefix: { labelKey: 'mix.stagePrefixLab', icon: Atom, color: '#f472b6' },
 };
 
-function buildDailyMixDeck(level) {
-  const chosenStages = shuffle(STAGE_TYPES).slice(0, 3);
-  const deck = [];
-
-  for (const stage of chosenStages) {
-    if (stage === 'artikel') {
-      const pool = shuffle(ARTIKEL_WORDS[level] || ARTIKEL_WORDS.B1).slice(0, STAGE_SIZE);
-      pool.forEach((w, i) => {
-        deck.push({
-          id: `mix-art-${level}-${w.word}-${i}`,
-          type: 'artikel',
-          gameId: 'artikel',
-          data: w,
-        });
-      });
-    } else if (stage === 'context') {
-      const pool = shuffle(CONTEXT_QUESTIONS[level] || CONTEXT_QUESTIONS.B1).slice(0, STAGE_SIZE);
-      pool.forEach((q, i) => {
-        deck.push({
-          id: `mix-ctx-${level}-${i}-${q.answer}`,
-          type: 'context',
-          gameId: 'duel',
-          data: { ...q, shuffledOptions: shuffle(q.options) },
-        });
-      });
-    } else if (stage === 'swipe') {
-      const pool = shuffle(SWIPE_CARDS[level] || SWIPE_CARDS.B1).slice(0, STAGE_SIZE);
-      pool.forEach((c, i) => {
-        deck.push({
-          id: `mix-swp-${level}-${i}-${c.text.slice(0, 14)}`,
-          type: 'swipe',
-          gameId: 'swipe',
-          data: c,
-        });
-      });
-    } else if (stage === 'stil') {
-      const pool = shuffle(STIL_SWITCH_ITEMS[level] || STIL_SWITCH_ITEMS.B1).slice(0, STAGE_SIZE);
-      pool.forEach((s, i) => {
-        deck.push({
-          id: `mix-stl-${level}-${i}-${s.id}`,
-          type: 'stil',
-          gameId: 'stil',
-          data: { ...s, shuffledOptions: shuffle(s.options) },
-        });
-      });
-    } else if (stage === 'turm') {
-      const pool = shuffle(RUNNER_ITEMS[level] || RUNNER_ITEMS.B1).slice(0, STAGE_SIZE);
-      pool.forEach((r, i) => {
-        deck.push({
-          id: `mix-trm-${level}-${i}-${r.target}`,
-          type: 'turm',
-          gameId: 'turm',
-          data: { ...r, shuffledOptions: shuffle([r.target, ...r.decoys.slice(0, 2)]) },
-        });
-      });
-    }
-  }
-
-  return deck;
+function renderKasusSentence(item, answered) {
+  const afterFirst = item.parts.slice(1).reduce(
+    (acc, part, idx) => acc + (idx > 0 ? item.answers[idx] : '') + part,
+    ''
+  );
+  return (
+    <>
+      {item.parts[0]}
+      <span
+        className="mono"
+        style={{
+          padding: '2px 8px',
+          borderRadius: 8,
+          margin: '0 2px',
+          background: answered ? 'rgba(52,211,153,0.2)' : 'rgba(129,140,248,0.2)',
+          color: answered ? '#6ee7b7' : '#a5b4fc',
+          border: `1px solid ${answered ? 'rgba(52,211,153,0.45)' : 'rgba(129,140,248,0.45)'}`,
+        }}
+      >
+        {answered ? (item.targetAnswer || '∅') : '___'}
+      </span>
+      {afterFirst}
+    </>
+  );
 }
 
-export default function DailyMix({ level, soundEnabled, onProgress, onRoundComplete, onMistake, onBack }) {
+export default function DailyMix({
+  level,
+  soundEnabled,
+  completedToday = false,
+  onProgress,
+  onRoundComplete,
+  onDailyMixComplete,
+  onMistake,
+  onBack,
+}) {
   const { lang, t, pick } = useLanguage();
-  const [deck, setDeck] = useState(() => buildDailyMixDeck(level));
+  const todayKey = getLocalDateKey();
+  const [isBonus, setIsBonus] = useState(false);
+  const [deck, setDeck] = useState(() => buildDailyMixDeck(level, { dateKey: todayKey, bonus: false }));
   const [idx, setIdx] = useState(0);
   const [answered, setAnswered] = useState(null);
   const [score, setScore] = useState(0);
@@ -110,9 +86,10 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
     return () => stopSpeech();
   }, []);
 
-  const restart = useCallback(() => {
+  const startBonusMix = useCallback(() => {
     stopSpeech();
-    setDeck(buildDailyMixDeck(level));
+    setIsBonus(true);
+    setDeck(buildDailyMixDeck(level, { dateKey: todayKey, bonus: true }));
     setIdx(0);
     setAnswered(null);
     scoreRef.current = 0;
@@ -120,7 +97,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
     setCorrectCount(0);
     setStreak(0);
     setFinished(false);
-  }, [level]);
+  }, [level, todayKey]);
 
   const handleAnswer = useCallback(
     (chosen) => {
@@ -215,6 +192,63 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
             ruleDe: r.tipDe || r.tip,
           };
         }
+      } else if (current.type === 'kasus') {
+        const k = current.data;
+        isCorrect = chosen === k.targetAnswer;
+        speakText = k.fullSentence;
+        if (!isCorrect) {
+          mistakePayload = {
+            id: `kasus:${level}:${k.id}`,
+            gameId: 'kasus',
+            level,
+            prompt: `${k.parts[0]}___${k.parts.slice(1).join('')}`,
+            promptDe: `${k.parts[0]}___${k.parts.slice(1).join('')}`,
+            answer: k.fullSentence,
+            speakText: k.fullSentence,
+            rule: k.rule,
+            ruleDe: k.ruleDe || k.rule,
+          };
+        }
+      } else if (current.type === 'chirurg') {
+        const c = current.data;
+        isCorrect = chosen === c.correctFix;
+        const fixedTokens = [...c.tokens];
+        if (c.replaceSpan) {
+          fixedTokens.splice(c.replaceSpan[0], c.replaceSpan[1] - c.replaceSpan[0] + 1, c.correctFix);
+        } else {
+          fixedTokens[c.errorIdx] = c.correctFix;
+        }
+        speakText = fixedTokens.join(' ').replace(/\s+([.,!?])/g, '$1');
+        if (!isCorrect) {
+          mistakePayload = {
+            id: `chirurg:${level}:${c.tokens.join(' ').slice(0, 28)}`,
+            gameId: 'chirurg',
+            level,
+            prompt: c.tokens.join(' '),
+            promptDe: c.tokens.join(' '),
+            answer: `${c.tokens[c.errorIdx]} → ${c.correctFix}`,
+            speakText,
+            rule: c.errorNote,
+            ruleDe: c.errorNoteDe || c.errorNote,
+          };
+        }
+      } else if (current.type === 'prefix') {
+        const p = current.data;
+        isCorrect = chosen === p.answer;
+        speakText = p.example || p.fullWord;
+        if (!isCorrect) {
+          mistakePayload = {
+            id: `prefix:${level}:${p.fullWord}`,
+            gameId: 'prefix',
+            level,
+            prompt: `___${p.base} (${p.ua})`,
+            promptDe: `___${p.base} (${p.uaDe || p.ua})`,
+            answer: p.fullWord,
+            speakText,
+            rule: p.prefixMeaning,
+            ruleDe: p.prefixMeaningDe || p.prefixMeaning,
+          };
+        }
       }
 
       const nextStreak = isCorrect ? streak + 1 : 0;
@@ -245,12 +279,15 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
     if (idx + 1 >= deck.length) {
       setFinished(true);
       onRoundComplete?.({ gameId: 'mix', score: scoreRef.current });
+      if (!isBonus) {
+        onDailyMixComplete?.(level);
+      }
       if (soundEnabled) playVictorySound();
     } else {
       setIdx((i) => i + 1);
       setAnswered(null);
     }
-  }, [answered, idx, deck.length, onRoundComplete, soundEnabled]);
+  }, [answered, idx, deck.length, onRoundComplete, onDailyMixComplete, isBonus, level, soundEnabled]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -266,11 +303,17 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           if (e.key === '1') handleAnswer('der');
           else if (e.key === '2') handleAnswer('die');
           else if (e.key === '3') handleAnswer('das');
-        } else if (current.type === 'context' || current.type === 'stil') {
+        } else if (
+          current.type === 'context' ||
+          current.type === 'stil' ||
+          current.type === 'kasus' ||
+          current.type === 'chirurg' ||
+          current.type === 'prefix'
+        ) {
           const num = Number(e.key);
-          if (num >= 1 && num <= 4) {
+          if (num >= 1 && num <= (current.data.shuffledOptions?.length || 4)) {
             const opt = current.data.shuffledOptions[num - 1];
-            if (opt) handleAnswer(opt);
+            if (opt !== undefined) handleAnswer(opt);
           }
         } else if (current.type === 'turm') {
           const num = Number(e.key);
@@ -327,8 +370,8 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           </div>
         </div>
         <div className="thumb-actions-row" style={{ justifyContent: 'center', gap: 10 }}>
-          <button type="button" className="btn-primary" onClick={restart}>
-            <RotateCcw size={16} /> {t('mix.againBtn')}
+          <button type="button" className="btn-primary" onClick={startBonusMix}>
+            <RotateCcw size={16} /> {t('mix.bonusBtn')}
           </button>
           <button type="button" className="btn-ghost" onClick={onBack}>
             {t('nav.allGames')}
@@ -351,11 +394,42 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           ? pick(current.data, 'note')
           : current.type === 'stil'
             ? pick(current.data, 'explain')
-            : pick(current.data, 'tip')
+            : current.type === 'kasus'
+              ? pick(current.data, 'rule')
+              : current.type === 'chirurg'
+                ? pick(current.data, 'errorNote')
+                : current.type === 'prefix'
+                  ? pick(current.data, 'prefixMeaning')
+                  : pick(current.data, 'tip')
     : '';
 
   return (
     <div style={{ maxWidth: 680, margin: '0 auto' }}>
+      {/* Daily Date & Completed Banner */}
+      {completedToday && !isBonus && idx === 0 && !answered && (
+        <div
+          className="glass-panel"
+          style={{
+            padding: '10px 16px',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            borderColor: 'rgba(52, 211, 153, 0.4)',
+            background: 'rgba(52, 211, 153, 0.08)',
+          }}
+        >
+          <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#6ee7b7' }}>
+            {t('mix.completedBadge')}
+          </span>
+          <button type="button" className="btn-ghost" onClick={startBonusMix} style={{ padding: '5px 11px', fontSize: '0.78rem' }}>
+            <RotateCcw size={13} /> {t('mix.bonusBtn')}
+          </button>
+        </div>
+      )}
+
       {/* Progress & Stage Strip */}
       <div
         className="glass-panel"
@@ -369,7 +443,7 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span
             style={{
               display: 'inline-flex',
@@ -389,6 +463,23 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
           <span className="mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
             {idx + 1} / {deck.length}
           </span>
+          {!isBonus && (
+            <span
+              className="mono"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: '0.72rem',
+                color: 'var(--text-muted)',
+                padding: '3px 8px',
+                borderRadius: 8,
+                background: 'rgba(255,255,255,0.04)',
+              }}
+            >
+              <Calendar size={11} /> {todayKey}
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -704,6 +795,203 @@ export default function DailyMix({ level, soundEnabled, onProgress, onRoundCompl
                       }}
                     >
                       {opt} <span className="mono" style={{ fontSize: '0.72rem', opacity: 0.6 }}>({i + 1})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {current.type === 'kasus' && (
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: '#a5b4fc', marginBottom: 8, fontWeight: 700 }}>
+                {t('mix.promptKasus')} · {current.data.caseTag}
+              </div>
+              <div style={{ fontSize: '1.22rem', fontWeight: 700, lineHeight: 1.55, marginBottom: 10 }}>
+                {renderKasusSentence(current.data, Boolean(answered))}
+              </div>
+              <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 18 }}>
+                {pick(current.data, 'hint')}
+              </div>
+              <div className="duel-options-grid">
+                {current.data.shuffledOptions.map((opt, i) => {
+                  const isCorrectOpt = opt === current.data.targetAnswer;
+                  const isChosen = answered?.chosen === opt;
+                  return (
+                    <button
+                      key={opt || 'empty'}
+                      type="button"
+                      disabled={Boolean(answered)}
+                      onClick={() => handleAnswer(opt)}
+                      style={{
+                        padding: '13px 16px',
+                        borderRadius: 14,
+                        fontWeight: 800,
+                        fontSize: '1rem',
+                        cursor: answered ? 'default' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        border: `1.5px solid ${
+                          answered
+                            ? isCorrectOpt
+                              ? '#34d399'
+                              : isChosen
+                                ? '#fb7185'
+                                : 'rgba(255,255,255,0.08)'
+                            : 'rgba(129, 140, 248, 0.4)'
+                        }`,
+                        background: answered
+                          ? isCorrectOpt
+                            ? 'rgba(52,211,153,0.18)'
+                            : isChosen
+                              ? 'rgba(251,113,133,0.18)'
+                              : 'rgba(255,255,255,0.03)'
+                          : 'rgba(129, 140, 248, 0.12)',
+                        color: '#f8fafc',
+                      }}
+                    >
+                      <span className="mono">{opt === '' ? '— (∅)' : `-${opt}`}</span>
+                      <span className="mono" style={{ fontSize: '0.72rem', opacity: 0.55 }}>{i + 1}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {current.type === 'chirurg' && (
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: '#fda4af', marginBottom: 10, fontWeight: 700 }}>
+                {t('mix.promptChirurg')}
+              </div>
+              <div style={{ fontSize: '1.18rem', fontWeight: 700, lineHeight: 1.65, marginBottom: 18 }}>
+                {current.data.tokens.map((tok, i) => {
+                  const isErr = i === current.data.errorIdx;
+                  return (
+                    <span key={`${tok}-${i}`}>
+                      {i > 0 && !/^[.,!?]$/.test(tok) ? ' ' : ''}
+                      {isErr ? (
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 8,
+                            background: answered ? 'rgba(52,211,153,0.2)' : 'rgba(251,113,133,0.22)',
+                            border: `1px solid ${answered ? 'rgba(52,211,153,0.5)' : 'rgba(251,113,133,0.55)'}`,
+                            color: answered ? '#6ee7b7' : '#fecdd3',
+                            textDecoration: answered ? 'none' : 'underline wavy #fb7185',
+                          }}
+                        >
+                          {answered ? current.data.correctFix : tok}
+                        </span>
+                      ) : (
+                        tok
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="duel-options-grid">
+                {current.data.shuffledOptions.map((opt, i) => {
+                  const isCorrectOpt = opt === current.data.correctFix;
+                  const isChosen = answered?.chosen === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={Boolean(answered)}
+                      onClick={() => handleAnswer(opt)}
+                      style={{
+                        padding: '13px 16px',
+                        borderRadius: 14,
+                        fontWeight: 700,
+                        fontSize: '0.96rem',
+                        cursor: answered ? 'default' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        border: `1.5px solid ${
+                          answered
+                            ? isCorrectOpt
+                              ? '#34d399'
+                              : isChosen
+                                ? '#fb7185'
+                                : 'rgba(255,255,255,0.08)'
+                            : 'rgba(251, 113, 133, 0.35)'
+                        }`,
+                        background: answered
+                          ? isCorrectOpt
+                            ? 'rgba(52,211,153,0.18)'
+                            : isChosen
+                              ? 'rgba(251,113,133,0.18)'
+                              : 'rgba(255,255,255,0.03)'
+                          : 'rgba(255,255,255,0.05)',
+                        color: '#f8fafc',
+                      }}
+                    >
+                      <span>{opt}</span>
+                      <span className="mono" style={{ fontSize: '0.72rem', opacity: 0.55 }}>{i + 1}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {current.type === 'prefix' && (
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: '#f9a8d4', marginBottom: 8, fontWeight: 700 }}>
+                {t('mix.promptPrefixLab')}
+              </div>
+              <div style={{ fontSize: '1.85rem', fontWeight: 800, marginBottom: 8 }}>
+                <span style={{ color: answered ? '#6ee7b7' : '#f472b6' }}>
+                  {answered ? current.data.answer : '___'}
+                </span>
+                {current.data.base}
+              </div>
+              <div style={{ fontSize: '0.94rem', color: 'var(--text-muted)', marginBottom: 18 }}>
+                {pick(current.data, 'ua')}
+              </div>
+              <div className="duel-options-grid">
+                {current.data.shuffledOptions.map((opt, i) => {
+                  const isCorrectOpt = opt === current.data.answer;
+                  const isChosen = answered?.chosen === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={Boolean(answered)}
+                      onClick={() => handleAnswer(opt)}
+                      style={{
+                        padding: '13px 16px',
+                        borderRadius: 14,
+                        fontWeight: 800,
+                        fontSize: '1rem',
+                        cursor: answered ? 'default' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        border: `1.5px solid ${
+                          answered
+                            ? isCorrectOpt
+                              ? '#34d399'
+                              : isChosen
+                                ? '#fb7185'
+                                : 'rgba(255,255,255,0.08)'
+                            : 'rgba(244, 114, 182, 0.4)'
+                        }`,
+                        background: answered
+                          ? isCorrectOpt
+                            ? 'rgba(52,211,153,0.18)'
+                            : isChosen
+                              ? 'rgba(251,113,133,0.18)'
+                              : 'rgba(255,255,255,0.03)'
+                          : 'rgba(244, 114, 182, 0.12)',
+                        color: '#f8fafc',
+                      }}
+                    >
+                      <span>{opt}-</span>
+                      <span className="mono" style={{ fontSize: '0.72rem', opacity: 0.55 }}>{i + 1}</span>
                     </button>
                   );
                 })}

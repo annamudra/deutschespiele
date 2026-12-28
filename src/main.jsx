@@ -14,7 +14,8 @@ createRoot(document.getElementById('root')).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    const swUrl = new URL('./sw.js', window.location.href).href;
+    navigator.serviceWorker.register(swUrl).catch(() => {
       // Ігноруємо помилку реєстрації Service Worker у непідтримуваному середовищі
     });
   });

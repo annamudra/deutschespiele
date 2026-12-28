@@ -125,6 +125,53 @@ export function playVictorySound() {
   });
 }
 
+let cachedGermanVoice = null;
+let voicesListenerAttached = false;
+
+const PREFERRED_VOICE_PATTERNS = [
+  /anna/i,
+  /markus/i,
+  /helena/i,
+  /petra/i,
+  /google\s+deutsch/i,
+  /katja/i,
+  /conrad/i,
+];
+
+function pickBestGermanVoice(voices) {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  const germanVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('de'));
+  if (germanVoices.length === 0) return null;
+
+  for (const pattern of PREFERRED_VOICE_PATTERNS) {
+    const match = germanVoices.find((v) => pattern.test(v.name || ''));
+    if (match) return match;
+  }
+
+  return (
+    germanVoices.find((v) => v.lang === 'de-DE' && v.localService) ||
+    germanVoices.find((v) => v.lang === 'de-DE') ||
+    germanVoices[0]
+  );
+}
+
+function getGermanVoice() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const synth = window.speechSynthesis;
+
+  if (!voicesListenerAttached && typeof synth.addEventListener === 'function') {
+    voicesListenerAttached = true;
+    synth.addEventListener('voiceschanged', () => {
+      cachedGermanVoice = pickBestGermanVoice(synth.getVoices());
+    });
+  }
+
+  if (!cachedGermanVoice) {
+    cachedGermanVoice = pickBestGermanVoice(synth.getVoices());
+  }
+  return cachedGermanVoice;
+}
+
 export function stopSpeech() {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
@@ -137,20 +184,21 @@ export function stopSpeech() {
 export function speakGerman(text, rate = null) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    if (synth.paused) {
+      synth.resume();
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'de-DE';
     utterance.rate = typeof rate === 'number' ? rate : defaultSpeechRate;
 
-    const voices = window.speechSynthesis.getVoices();
-    const germanVoice =
-      voices.find((v) => v.lang === 'de-DE' && v.localService) ||
-      voices.find((v) => v.lang.startsWith('de'));
+    const germanVoice = getGermanVoice();
     if (germanVoice) {
       utterance.voice = germanVoice;
     }
 
-    window.speechSynthesis.speak(utterance);
+    synth.speak(utterance);
   } catch {
     // Ignore speech errors on unsupported browsers
   }

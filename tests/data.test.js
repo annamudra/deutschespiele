@@ -40,10 +40,10 @@ describe('Цілісність даних усіх 12 ігор', () => {
     }
   });
 
-  it('CONTEXT_QUESTIONS: мінімум 16 на рівень, відповідь є у варіантах без дублів', () => {
+  it('CONTEXT_QUESTIONS: мінімум 24 на рівень, відповідь є у варіантах без дублів', () => {
     for (const lvl of LEVEL_IDS) {
       const qs = CONTEXT_QUESTIONS[lvl];
-      assert.ok(qs.length >= 16, `${lvl} expected >=16 context questions`);
+      assert.ok(qs.length >= 24, `${lvl} expected >=24 context questions`);
       for (const q of qs) {
         assert.ok(q.options.includes(q.answer), `Answer ${q.answer} missing in options`);
         assert.equal(new Set(q.options).size, q.options.length, `Duplicate options in ${q.before}`);
@@ -56,8 +56,11 @@ describe('Цілісність даних усіх 12 ігор', () => {
     const validEndings = new Set(['e', 'en', 'er', 'es', 'em', '']);
     for (const lvl of LEVEL_IDS) {
       const items = KASUS_SPRINT_ITEMS[lvl];
-      assert.ok(items.length >= 15);
+      assert.ok(items.length >= 24, `${lvl} expected >=24 kasus items`);
+      const seenIds = new Set();
       for (const item of items) {
+        assert.ok(!seenIds.has(item.id), `Duplicate kasus id ${item.id}`);
+        seenIds.add(item.id);
         assert.equal(item.parts.length, item.answers.length + 1, `Parts/answers mismatch in ${item.id}`);
         for (const ans of item.answers) {
           assert.ok(validEndings.has(ans), `Unexpected ending "${ans}" in ${item.id}`);
@@ -91,8 +94,11 @@ describe('Цілісність даних усіх 12 ігор', () => {
   it('PREFIX_LAB_ITEMS: префікс + основа === fullWord і заповнені DE-поля', () => {
     for (const lvl of LEVEL_IDS) {
       const items = PREFIX_LAB_ITEMS[lvl];
-      assert.ok(items.length >= 14);
+      assert.ok(items.length >= 24, `${lvl} expected >=24 prefix items`);
+      const seenWords = new Set();
       for (const item of items) {
+        assert.ok(!seenWords.has(item.fullWord), `Duplicate prefix word ${item.fullWord} in ${lvl}`);
+        seenWords.add(item.fullWord);
         assert.ok(item.prefixes.includes(item.answer), `Prefix ${item.answer} missing for ${item.fullWord}`);
         assert.equal(item.answer + item.base, item.fullWord, `Word build mismatch for ${item.fullWord}`);
         assert.ok(item.uaDe && item.hintDe && item.prefixMeaningDe, `Missing DE fields for ${item.fullWord}`);
@@ -100,10 +106,10 @@ describe('Цілісність даних усіх 12 ігор', () => {
     }
   });
 
-  it('SURGEON_CASES: мінімум 16 на рівень, коректний errorIdx і correctFix у fixes', () => {
+  it('SURGEON_CASES: мінімум 24 на рівень, коректний errorIdx і correctFix у fixes', () => {
     for (const lvl of LEVEL_IDS) {
       const cases = SURGEON_CASES[lvl];
-      assert.ok(cases.length >= 16, `${lvl} expected >=16 surgeon cases`);
+      assert.ok(cases.length >= 24, `${lvl} expected >=24 surgeon cases`);
       for (const c of cases) {
         assert.ok(c.errorIdx >= 0 && c.errorIdx < c.tokens.length, `errorIdx OOB in ${c.tokens.join(' ')}`);
         assert.ok(c.fixes.includes(c.correctFix), `correctFix missing in ${c.tokens.join(' ')}`);
@@ -119,9 +125,10 @@ describe('Цілісність даних усіх 12 ігор', () => {
   it('SWIPE_CARDS: збалансовані правдиві й фейкові картки та заповнені correction/noteDe', () => {
     for (const lvl of LEVEL_IDS) {
       const cards = SWIPE_CARDS[lvl];
+      assert.ok(cards.length >= 24, `${lvl} expected >=24 swipe cards`);
       const valid = cards.filter((c) => c.isValid).length;
       const fake = cards.length - valid;
-      assert.ok(valid >= 6 && fake >= 6);
+      assert.ok(valid >= 10 && fake >= 10);
       for (const card of cards) {
         assert.ok(card.noteDe, `Missing noteDe for ${card.text}`);
         if (!card.isValid) {
@@ -131,17 +138,17 @@ describe('Цілісність даних усіх 12 ігор', () => {
     }
   });
 
-  it('RUNNER_ITEMS і SNAKE_CHALLENGES: мінімум 16 на рівень, без збігу з пастками', () => {
+  it('RUNNER_ITEMS і SNAKE_CHALLENGES: мінімум 24 на рівень, без збігу з пастками', () => {
     for (const lvl of LEVEL_IDS) {
       const runner = RUNNER_ITEMS[lvl];
-      assert.ok(runner.length >= 16, `${lvl} expected >=16 runner items`);
+      assert.ok(runner.length >= 24, `${lvl} expected >=24 runner items`);
       for (const item of runner) {
         assert.ok(!item.decoys.includes(item.target));
         assert.ok(item.uaDe && item.tipDe);
       }
 
       const snake = SNAKE_CHALLENGES[lvl];
-      assert.ok(snake.length >= 16, `${lvl} expected >=16 snake challenges`);
+      assert.ok(snake.length >= 24, `${lvl} expected >=24 snake challenges`);
       for (const item of snake) {
         assert.ok(!item.distractors.includes(item.answer));
         assert.ok(item.promptDe);
